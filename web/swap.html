@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Pixro · Uniswap V3 swap · Ethereum Sepolia</title>
+<style>
+  :root {
+    --bg: #0b0e14; --card: #121722; --card2: #171d2b; --line: #232b3d;
+    --text: #e8ecf4; --muted: #8b95a9; --accent: #6c8cff; --accent2: #9b6cff;
+    --ok: #3ddc97; --warn: #ffc857; --bad: #ff6b6b; --radius: 18px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(1200px 600px at 50% -200px, #1a2340 0%, var(--bg) 60%);
+    color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Inter, sans-serif;
+    font-size: 15px; line-height: 1.45; min-height: 100vh;
+  }
+  main { max-width: 560px; margin: 0 auto; padding: 28px 16px 60px; display: flex; flex-direction: column; gap: 16px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; margin: 0 0 12px; color: var(--text); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); background: var(--card2); color: var(--muted); white-space: nowrap; }
+  .badge.ok { color: var(--ok); border-color: rgba(61,220,151,.35); background: rgba(61,220,151,.08); }
+  .badge.warn { color: var(--warn); border-color: rgba(255,200,87,.35); background: rgba(255,200,87,.08); }
+  .badge.bad { color: var(--bad); border-color: rgba(255,107,107,.35); background: rgba(255,107,107,.08); }
+  .badge.net { color: #c9d4ff; border-color: rgba(108,140,255,.4); background: rgba(108,140,255,.1); }
+  .route { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  .route .info { width: 100%; color: var(--muted); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kv { background: var(--card2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+  .kv .k { color: var(--muted); font-size: 12px; }
+  .kv .v { font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .between { justify-content: space-between; }
+  button { font: inherit; cursor: pointer; border-radius: 12px; border: 1px solid var(--line); background: var(--card2); color: var(--text); padding: 8px 12px; transition: filter .15s, transform .05s; }
+  button:hover:not(:disabled) { filter: brightness(1.15); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { width: 100%; padding: 14px; font-weight: 700; font-size: 16px; border: none; background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; border-radius: 14px; }
+  button.small { padding: 5px 10px; font-size: 12.5px; }
+  button.chip { padding: 5px 10px; font-size: 12.5px; border-radius: 999px; }
+  button.chip.active { border-color: var(--accent); color: #c9d4ff; background: rgba(108,140,255,.15); }
+  input { font: inherit; color: var(--text); background: transparent; border: none; outline: none; min-width: 0; }
+  input.num { width: 100%; font-size: 26px; font-weight: 600; text-align: right; }
+  input.small { background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 5px 8px; width: 90px; font-size: 13px; }
+  .tokenbox { background: var(--card2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .tokenbox .top { display: flex; justify-content: space-between; color: var(--muted); font-size: 12.5px; }
+  .tokenbox .mid { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .token { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; white-space: nowrap; }
+  .dot { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 800; color: #fff; }
+  .dot.usdc { background: #2775ca; } .dot.weth { background: #627eea; }
+  .out { font-size: 26px; font-weight: 600; text-align: right; flex: 1; overflow-wrap: anywhere; }
+  .flipwrap { display: flex; justify-content: center; margin: -8px 0; position: relative; z-index: 1; }
+  .flip { width: 38px; height: 38px; border-radius: 12px; padding: 0; font-size: 18px; background: var(--card); border: 3px solid var(--card); outline: 1px solid var(--line); }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  .label { color: var(--muted); font-size: 12.5px; }
+  .tabs { display: flex; gap: 6px; background: var(--card2); padding: 4px; border-radius: 12px; border: 1px solid var(--line); }
+  .tabs button { flex: 1; border: none; background: transparent; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+  .tabs button.active { background: var(--card); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+  pre { margin: 0; background: #0a0d13; border: 1px solid var(--line); border-radius: 12px; padding: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; font-size: 12.5px; }
+  .msg { font-size: 13px; border-radius: 12px; padding: 10px 12px; border: 1px solid var(--line); background: var(--card2); overflow-wrap: anywhere; }
+  .msg.ok { border-color: rgba(61,220,151,.35); } .msg.bad { border-color: rgba(255,107,107,.4); color: #ffb3b3; } .msg.warn { border-color: rgba(255,200,87,.4); }
+  .hidden { display: none !important; }
+  .walletpick { display: flex; flex-direction: column; gap: 6px; }
+  .walletpick button { display: flex; align-items: center; gap: 8px; text-align: left; }
+  .walletpick button.active { border-color: var(--accent); background: rgba(108,140,255,.15); }
+  .walletpick img { width: 20px; height: 20px; border-radius: 5px; }
+  .spin { display: inline-block; width: 10px; height: 10px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: s .8s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  footer { color: var(--muted); font-size: 12px; text-align: center; }
+  .poolinput { flex: 1 1 260px; min-width: 0; background: var(--card2); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  .poolinput:focus { border-color: var(--accent); }
+  .poolinput.bad { border-color: rgba(255,107,107,.6); }
+  .dot.generic { background: #4b5568; }
+  .dot.eth { background: #627eea; }
+  .maxbtn { position: absolute; right: 12px; bottom: 12px; }
+  .wrapbox { position: relative; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="row between">
+      <h1>Pixro · Uniswap V3 swap</h1>
+      <span class="badge net">Ethereum Sepolia · 11155111</span>
+    </div>
+    <div class="sub" id="routeSub">Pixro · Select a Uniswap V3 pool</div>
+    <div class="route">
+      <span class="badge net" id="routeBadge">Loading pool…</span>
+      <div class="info">
+        <span>Pool: <a class="mono" id="poolLink" target="_blank" rel="noopener" href="#">—</a></span>
+        <span>SwapRouter02: <a class="mono" target="_blank" rel="noopener" href="https://sepolia.etherscan.io/address/0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E">0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E</a></span>
+      </div>
+      <div class="info" id="tokenLinks"></div>
+    </div>
+  </header>
+
+  <!-- Pool selector -->
+  <section class="card stack">
+    <h2 style="margin:0"><span>Pool address</span><span id="poolSelStatus" class="badge">—</span></h2>
+    <div class="row">
+      <input id="poolInput" class="poolinput" spellcheck="false" autocomplete="off" value="0x3289680dD4d6C10bb19b899729cda5eEF58AEfF1" aria-label="Uniswap V3 pool address">
+      <button id="loadPoolBtn" type="button">Load pool</button>
+      <button id="defaultPoolBtn" type="button">Default</button>
+    </div>
+    <div class="sub">Paste an Ethereum Sepolia Uniswap V3 pool address and click <b>Load pool</b> (or press Enter). You can also set <span class="mono">?pool=0x…</span> in the URL.</div>
+    <div id="poolMsg" class="msg hidden"></div>
+  </section>
+
+  <!-- Pool & LP -->
+  <section class="card">
+    <h2>
+      <span>Pool and LP position</span>
+      <span class="row">
+        <span id="poolStatus" class="badge">loading…</span>
+        <button id="refreshBtn" class="small" type="button">Refresh</button>
+      </span>
+    </h2>
+    <div class="grid">
+      <div class="kv"><div class="k">Current tick</div><div class="v" id="poolTick">—</div></div>
+      <div class="kv"><div class="k">Active pool liquidity</div><div class="v mono" id="poolLiq">—</div></div>
+      <div class="kv"><div class="k" id="priceULabel">Spot price (token0 per token1)</div><div class="v" id="priceU">—</div></div>
+      <div class="kv"><div class="k" id="priceWLabel">Spot price (token1 per token0)</div><div class="v" id="priceW">—</div></div>
+      <div class="kv"><div class="k">Fee · tick spacing</div><div class="v" id="poolFee">—</div></div>
+      <div class="kv"><div class="k">sqrtPriceX96</div><div class="v mono" id="sqrtP">—</div></div>
+    </div>
+    <div class="row between" style="margin: 14px 0 10px">
+      <div class="row">
+        <span class="label">NFT position</span>
+        <input id="posId" class="small" inputmode="numeric" value="" aria-label="position_id">
+        <button id="posBtn" class="small" type="button">Look up</button>
+      </div>
+      <span id="posStatus" class="badge">—</span>
+    </div>
+    <div class="grid">
+      <div class="kv"><div class="k">Tick range</div><div class="v" id="posRange">—</div></div>
+      <div class="kv"><div class="k" id="posPricesLabel">Price range</div><div class="v" id="posPrices">—</div></div>
+      <div class="kv"><div class="k">Position liquidity</div><div class="v mono" id="posLiq">—</div></div>
+      <div class="kv"><div class="k">Owner</div><div class="v mono" id="posOwner">—</div></div>
+      <div class="kv"><div class="k" id="owed0Label">tokensOwed0</div><div class="v" id="owed0">—</div></div>
+      <div class="kv"><div class="k" id="owed1Label">tokensOwed1</div><div class="v" id="owed1">—</div></div>
+    </div>
+    <div class="sub" id="poolUpdated">Refreshes every 15 seconds.</div>
+  </section>
+
+  <!-- Swap -->
+  <section class="card stack">
+    <h2 style="margin:0"><span>Swap</span><span class="badge" id="swapFeeBadge">fee —</span></h2>
+    <div class="tokenbox">
+      <div class="top"><span>You pay</span><span id="balIn">Balance: —</span></div>
+      <div class="mid">
+        <span class="token" id="tokIn"><span class="dot generic">?</span>—</span>
+        <input id="amountIn" class="num" inputmode="decimal" placeholder="0.0" autocomplete="off" value="1">
+      </div>
+    </div>
+    <div class="flipwrap"><button id="flipBtn" class="flip" type="button" title="Reverse direction" aria-label="Reverse direction">⇅</button></div>
+    <div class="tokenbox">
+      <div class="top"><span>You receive (estimate)</span><span id="balOut">Balance: —</span></div>
+      <div class="mid">
+        <span class="token" id="tokOut"><span class="dot generic">?</span>—</span>
+        <div class="out" id="amountOut">—</div>
+      </div>
+    </div>
+
+    <div class="row between">
+      <span class="label">Slippage</span>
+      <div class="row" id="slipChips">
+        <button class="chip active" type="button" data-slip="0.5">0.5%</button>
+        <button class="chip" type="button" data-slip="1">1%</button>
+        <button class="chip" type="button" data-slip="2">2%</button>
+        <input id="slipCustom" class="small" style="width:80px" inputmode="decimal" placeholder="custom %" aria-label="Custom slippage">
+      </div>
+    </div>
+    <div class="row between">
+      <span class="label">Deadline (minutes)</span>
+      <input id="deadlineMin" class="small" inputmode="numeric" value="8" aria-label="Deadline in minutes">
+    </div>
+    <div id="deadlineWarn" class="msg warn hidden"></div>
+
+    <div class="grid">
+      <div class="kv"><div class="k">Expected output</div><div class="v" id="qExpected">—</div></div>
+      <div class="kv"><div class="k">Minimum received (min_amount)</div><div class="v" id="qMin">—</div></div>
+      <div class="kv"><div class="k">Effective price</div><div class="v" id="qPrice">—</div></div>
+      <div class="kv"><div class="k">Pool fee</div><div class="v" id="qFee">—</div></div>
+    </div>
+    <div class="row between">
+      <span class="label" id="quoteSource">Quote: —</span>
+      <span id="quoteStatus" class="badge">—</span>
+    </div>
+  </section>
+
+  <!-- Execution -->
+  <section class="card stack">
+    <div class="tabs" role="tablist">
+      <button id="tabWallet" class="active" type="button" role="tab">Browser wallet</button>
+      <button id="tabSigner" type="button" role="tab">Pixro</button>
+    </div>
+
+    <div id="paneWallet" class="stack">
+      <div class="row between">
+        <span class="label">MetaMask / EIP-1193</span>
+        <span id="walletStatus" class="badge">disconnected</span>
+      </div>
+      <div id="walletPicker" class="walletpick hidden"></div>
+      <button id="connectBtn" type="button">Connect wallet</button>
+      <div class="grid">
+        <div class="kv"><div class="k">Account</div><div class="v mono" id="acct">—</div></div>
+        <div class="kv"><div class="k">Network</div><div class="v" id="acctChain">—</div></div>
+        <div class="kv"><div class="k" id="acct0Label">Token0 balance</div><div class="v" id="acct0">—</div></div>
+        <div class="kv"><div class="k" id="acct1Label">Token1 balance</div><div class="v" id="acct1">—</div></div>
+        <div class="kv" style="grid-column: 1 / -1"><div class="k">Input token allowance → SwapRouter02</div><div class="v" id="acctAllow">—</div></div>
+      </div>
+      <button id="switchBtn" type="button" class="hidden">Switch to Ethereum Sepolia</button>
+      <button id="approveBtn" type="button" class="hidden">Approve token for SwapRouter02</button>
+      <button id="swapBtn" class="primary" type="button" disabled>Swap</button>
+      <div id="walletMsg" class="msg hidden"></div>
+    </div>
+
+    <div id="paneSigner" class="stack hidden">
+      <div class="row between">
+        <span class="label">Plan <span class="mono">uni_swap</span> for Pixro</span>
+        <span class="badge net">autonomous: true</span>
+      </div>
+      <div id="signerWarn" class="msg warn hidden"></div>
+      <pre id="planJson" class="mono">—</pre>
+      <div class="row">
+        <button id="copyJson" class="small" type="button">Copy JSON</button>
+        <button id="dlJson" class="small" type="button">Download uni_swap.plan.json</button>
+      </div>
+      <div class="label">PowerShell command (run from the <span class="mono">repository root</span>with COM5 connected)</div>
+      <pre id="psCmd" class="mono">—</pre>
+      <div class="row"><button id="copyPs" class="small" type="button">Copy PowerShell command</button></div>
+      <div class="sub">Each quote resets the deadline. Sign within 600 seconds of the latest block. Automatic signing requires an active Sepolia uni_swap policy. Set autonomous to false for device review. Broadcasting requires the signed transaction hash.</div>
+    </div>
+  </section>
+
+  <!-- Wrap / Unwrap WETH -->
+  <section class="card stack" id="wrapCard">
+    <h2 style="margin:0">
+      <span>Wrap / Unwrap WETH</span>
+      <span class="row"><span class="badge net">Official WETH9 · Sepolia</span><span id="wrapStatus" class="badge">disconnected</span></span>
+    </h2>
+    <div class="sub">WETH9 contract <a class="mono" target="_blank" rel="noopener" href="https://sepolia.etherscan.io/address/0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14">0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14</a> · 1:1 conversion, no approval required.</div>
+    <div class="grid">
+      <div class="kv"><div class="k">Wallet ETH balance</div><div class="v" id="wrapBalEth">—</div></div>
+      <div class="kv"><div class="k">Wallet WETH balance</div><div class="v" id="wrapBalWeth">—</div></div>
+    </div>
+    <div class="tokenbox wrapbox">
+      <div class="top"><span id="wrapInLabel">You send</span><span id="wrapBalIn">Balance: —</span></div>
+      <div class="mid">
+        <span class="token" id="wrapTokIn"><span class="dot eth">Ξ</span>ETH</span>
+        <input id="wrapAmount" class="num" style="padding-right:58px" inputmode="decimal" placeholder="0.0" autocomplete="off">
+      </div>
+      <button id="wrapMaxBtn" class="small maxbtn" type="button">MAX</button>
+    </div>
+    <div class="flipwrap"><button id="wrapFlipBtn" class="flip" type="button" title="Reverse ETH → WETH / WETH → ETH" aria-label="Reverse wrap direction">⇅</button></div>
+    <div class="tokenbox">
+      <div class="top"><span>You receive (1:1)</span><span id="wrapBalOut">Balance: —</span></div>
+      <div class="mid">
+        <span class="token" id="wrapTokOut"><span class="dot weth">Ξ</span>WETH</span>
+        <div class="out" id="wrapPreview">—</div>
+      </div>
+    </div>
+    <div class="row between">
+      <span class="label" id="wrapDirLabel">Direction: ETH → WETH (deposit)</span>
+      <span class="label mono" id="wrapSelector">0xd0e30db0</span>
+    </div>
+    <div id="wrapWalletPicker" class="walletpick hidden"></div>
+    <button id="wrapConnectBtn" type="button">Connect wallet</button>
+    <button id="wrapBtn" class="primary" type="button" disabled>Connect wallet</button>
+    <div id="wrapMsg" class="msg hidden"></div>
+    <div class="sub">MAX reserves 0.0005 ETH for gas when wrapping and uses all WETH when unwrapping. Your browser wallet must be on Ethereum Sepolia (11155111).</div>
+  </section>
+
+  <footer>Ethereum Sepolia testnet only. RPC: ethereum-sepolia-rpc.publicnode.com · ethers v6</footer>
+</main>
+<script type="module">
+import { JsonRpcProvider, Contract, BrowserProvider, Interface, formatUnits, parseUnits, getAddress, isAddress } from "https://cdn.jsdelivr.net/npm/ethers@6.13.5/+esm";
+
+const CHAIN_ID = 11155111n;
+const CHAIN_HEX = "0xaa36a7";
+const RPC = "https://ethereum-sepolia-rpc.publicnode.com";
+const EXPLORER = "https://sepolia.etherscan.io";
+const ADDR = {
+  defaultPool: "0x3289680dD4d6C10bb19b899729cda5eEF58AEfF1",
+  router: "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E",
+  quoter: "0xEd1f6473345F45b75F8179591dd5bA1888cf2FB3",
+  manager: "0x1238536071E1c677A632429e3655c799b22cDA52",
+  factory: "0x0227628f3F023bb0B980b67D528571c95c6DaC1c",
+};
+// Device allowlist for Ethereum Sepolia
+const SIGNER_USDC = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238";
+const SIGNER_WETH = "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14";
+const SIGNER_FEES = [100, 500, 3000, 10000];
+const WETH9 = "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14";
+const WETH9_IFACE = new Interface(["function deposit() payable", "function withdraw(uint256 wad)", "function balanceOf(address) view returns (uint256)"]);
+const WRAP_GAS_RESERVE = 500000000000000n; // 0.0005 ETH
+
+const ERC20_ABI = [
+  "function balanceOf(address) view returns (uint256)",
+  "function allowance(address,address) view returns (uint256)",
+  "function approve(address,uint256) returns (bool)",
+  "function symbol() view returns (string)",
+  "function decimals() view returns (uint8)",
+  "function name() view returns (string)",
+];
+const POOL_ABI = [
+  "function token0() view returns (address)",
+  "function token1() view returns (address)",
+  "function fee() view returns (uint24)",
+  "function tickSpacing() view returns (int24)",
+  "function slot0() view returns (uint160 sqrtPriceX96,int24 tick,uint16,uint16,uint16,uint8,bool)",
+  "function liquidity() view returns (uint128)",
+  "function factory() view returns (address)",
+];
+const FACTORY_ABI = ["function getPool(address,address,uint24) view returns (address)"];
+const MANAGER_ABI = [
+  "function positions(uint256) view returns (uint96 nonce,address operator,address token0,address token1,uint24 fee,int24 tickLower,int24 tickUpper,uint128 liquidity,uint256,uint256,uint128 tokensOwed0,uint128 tokensOwed1)",
+  "function ownerOf(uint256) view returns (address)",
+];
+const QUOTER_ABI = [
+  "function quoteExactInputSingle((address tokenIn,address tokenOut,uint256 amountIn,uint24 fee,uint160 sqrtPriceLimitX96)) returns (uint256 amountOut,uint160 sqrtPriceX96After,uint32 initializedTicksCrossed,uint256 gasEstimate)",
+];
+const ROUTER_IFACE = new Interface([
+  "function exactInputSingle((address tokenIn,address tokenOut,uint24 fee,address recipient,uint256 amountIn,uint256 amountOutMinimum,uint160 sqrtPriceLimitX96)) payable returns (uint256)",
+  "function multicall(uint256 deadline,bytes[] data) payable returns (bytes[])",
+]);
+
+const provider = new JsonRpcProvider(RPC, Number(CHAIN_ID), { staticNetwork: true });
+const manager = new Contract(ADDR.manager, MANAGER_ABI, provider);
+const quoter = new Contract(ADDR.quoter, QUOTER_ABI, provider);
+const factory = new Contract(ADDR.factory, FACTORY_ABI, provider);
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  poolAddr: null,
+  pool: null,              // Contract
+  fee: null,
+  tickSpacing: null,
+  token0: null,            // { address, symbol, decimals, name, index }
+  token1: null,
+  zeroForOne: true,        // direction: true = token0 -> token1
+  slippagePct: 0.5,
+  deadlineMin: 8,
+  sqrtPriceX96: null,
+  tick: null,
+  quote: null,
+  quoteSeq: 0,
+  poolSeq: 0,
+  loading: false,
+  account: null,
+  walletChainOk: false,
+  allowance: null,
+  balanceIn: null,
+  busy: false,
+  wrapToWeth: true,       // true = ETH -> WETH (deposit), false = WETH -> ETH (withdraw)
+  ethBal: null,
+  wethBal: null,
+  wrapBusy: false,
+};
+const tokenMetaCache = new Map();
+
+const tokenIn = () => (state.zeroForOne ? state.token0 : state.token1);
+const tokenOut = () => (state.zeroForOne ? state.token1 : state.token0);
+const poolReady = () => !!(state.pool && state.token0 && state.token1 && !state.loading);
+
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function fmt(v, dec, maxFrac = 8) {
+  const s = formatUnits(v, dec);
+  const [i, f = ""] = s.split(".");
+  const frac = f.slice(0, Math.min(maxFrac, Math.max(dec, 0))).replace(/0+$/, "");
+  const intPart = BigInt(i).toLocaleString("en-US");
+  return frac ? intPart + "." + frac : intPart;
+}
+function fmtNum(n, maxFrac = 6) {
+  if (!Number.isFinite(n)) return "—";
+  if (n !== 0 && (Math.abs(n) < 1e-6 || Math.abs(n) >= 1e15)) return n.toExponential(6);
+  return n.toLocaleString("en-US", { maximumFractionDigits: maxFrac });
+}
+function short(a) { return a ? a.slice(0, 6) + "…" + a.slice(-4) : "—"; }
+function setBadge(el, text, cls = "") { el.textContent = text; el.className = "badge" + (cls ? " " + cls : ""); }
+function showMsg(el, text, cls = "", html = false) {
+  el.classList.remove("hidden", "ok", "bad", "warn");
+  if (cls) el.classList.add(cls);
+  if (html) el.innerHTML = text; else el.textContent = text;
+}
+function parseAmount(str, dec) {
+  const s = String(str ?? "").trim().replace(/\s/g, "").replace(",", ".");
+  if (!/^\d*\.?\d*$/.test(s) || s === "" || s === ".") return null;
+  try { const v = parseUnits(s, dec); return v > 0n ? v : null; } catch { return null; }
+}
+function parsePct(str) {
+  const s = String(str ?? "").trim().replace(",", ".");
+  if (!/^\d*\.?\d*$/.test(s) || s === "" || s === ".") return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+function feePct(fee) {
+  const pct = fee / 10000;
+  return pct.toLocaleString("en-US", { minimumFractionDigits: pct < 1 ? 2 : 0, maximumFractionDigits: 4 }) + "%";
+}
+function link(addr, label) {
+  return '<a class="mono" target="_blank" rel="noopener" href="' + EXPLORER + "/address/" + addr + '">' + esc(label ?? addr) + "</a>";
+}
+
+// ---------- Tokens ----------
+async function readToken(addr, index) {
+  const key = addr.toLowerCase();
+  if (tokenMetaCache.has(key)) return { ...tokenMetaCache.get(key), index };
+  const c = new Contract(addr, ERC20_ABI, provider);
+  const safe = async (fn, fb) => { try { const v = await c[fn](); return v; } catch { return fb; } };
+  let symbol = await safe("symbol", null);
+  if (symbol == null || String(symbol).trim() === "") {
+    // older tokens may return bytes32
+    try {
+      const raw = await provider.call({ to: addr, data: "0x95d89b41" });
+      const txt = new TextDecoder().decode(Uint8Array.from(raw.slice(2).match(/../g) || [], (h) => parseInt(h, 16))).replace(/\0/g, "").trim();
+      symbol = txt || null;
+    } catch { symbol = null; }
+  }
+  let decimals = await safe("decimals", null);
+  decimals = decimals == null ? 18 : Number(decimals);
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) decimals = 18;
+  const name = await safe("name", null);
+  const meta = { address: getAddress(addr), symbol: symbol ? String(symbol).slice(0, 16) : "TKN" + index, decimals, name: name ? String(name) : "" };
+  tokenMetaCache.set(key, meta);
+  return { ...meta, index };
+}
+
+// ---------- Prices ----------
+// Raw token1 per token0 in base units
+const Q192 = 2n ** 192n;
+function rawPrice(sqrtP) { return Number(sqrtP) / 2 ** 96 * (Number(sqrtP) / 2 ** 96); }
+function price1Per0(sqrtP, d0, d1) { return rawPrice(sqrtP) * 10 ** (d0 - d1); }   // token1 per 1 token0
+function price0Per1(sqrtP, d0, d1) { const p = price1Per0(sqrtP, d0, d1); return p > 0 ? 1 / p : NaN; } // token0 per 1 token1
+function tickPrice1Per0(tick, d0, d1) { return Math.pow(1.0001, tick) * 10 ** (d0 - d1); }
+
+// ---------- Load pool ----------
+function validateAddress(input) {
+  const s = String(input ?? "").trim();
+  if (!/^0x[0-9a-fA-F]{40}$/.test(s)) return { ok: false, error: "Invalid address. Enter 0x followed by 40 hexadecimal characters." };
+  if (!isAddress(s)) return { ok: false, error: "Address checksum failed. Check the complete address and capitalization." };
+  return { ok: true, address: getAddress(s) };
+}
+
+async function inspectPool(addr) {
+  const code = await provider.getCode(addr);
+  if (!code || code === "0x") throw new Error("No contract at this address on Ethereum Sepolia.");
+  const c = new Contract(addr, POOL_ABI, provider);
+  let t0, t1, fee, ts, s0, liq;
+  try {
+    [t0, t1, fee, ts, s0, liq] = await Promise.all([c.token0(), c.token1(), c.fee(), c.tickSpacing(), c.slot0(), c.liquidity()]);
+  } catch {
+    throw new Error("Unable to read the Uniswap V3 pool interface.");
+  }
+  if (!isAddress(t0) || !isAddress(t1) || t0 === t1) throw new Error("Invalid pool tokens.");
+  try {
+    const expected = await factory.getPool(t0, t1, fee);
+    if (expected.toLowerCase() !== addr.toLowerCase()) throw new Error("mismatch");
+  } catch {
+    throw new Error("The Sepolia Uniswap V3 factory does not recognize this pool for the token pair and fee.");
+  }
+  return { contract: c, token0: t0, token1: t1, fee: Number(fee), tickSpacing: Number(ts), slot0: s0, liquidity: liq };
+}
+
+function setUrlPool(addr) {
+  try {
+    const u = new URL(location.href);
+    if (addr.toLowerCase() === ADDR.defaultPool.toLowerCase()) u.searchParams.delete("pool");
+    else u.searchParams.set("pool", addr);
+    history.replaceState(null, "", u.toString());
+  } catch {}
+}
+
+async function loadPool(input, { source = "user" } = {}) {
+  const v = validateAddress(input);
+  const msg = $("poolMsg");
+  $("poolInput").classList.remove("bad");
+  if (!v.ok) {
+    $("poolInput").classList.add("bad");
+    if (source === "query") {
+      showMsg(msg, "Invalid ?pool parameter (" + v.error + ") Using the default pool.", "warn");
+      return loadPool(ADDR.defaultPool, { source: "fallback" });
+    }
+    showMsg(msg, v.error + (state.poolAddr ? " Active pool remains " + state.poolAddr + "." : ""), "bad");
+    setBadge($("poolSelStatus"), "invalid", "bad");
+    return false;
+  }
+  const seq = ++state.poolSeq;
+  state.loading = true;
+  setBadge($("poolSelStatus"), "loading…");
+  setBadge($("poolStatus"), "loading…");
+  updateActions();
+  try {
+    const info = await inspectPool(v.address);
+    const [m0, m1] = await Promise.all([readToken(info.token0, 0), readToken(info.token1, 1)]);
+    if (seq !== state.poolSeq) return false;
+    state.poolAddr = v.address;
+    state.pool = info.contract;
+    state.fee = info.fee;
+    state.tickSpacing = info.tickSpacing;
+    state.token0 = m0;
+    state.token1 = m1;
+    state.zeroForOne = true;
+    state.sqrtPriceX96 = info.slot0.sqrtPriceX96;
+    state.tick = Number(info.slot0.tick);
+    state.quote = null;
+    renderPlan();
+    clearQuoteDisplay("atualizando…");
+    state.allowance = null;
+    state.balanceIn = null;
+    state.loading = false;
+    $("poolInput").value = v.address;
+    if (source !== "fallback") msg.classList.add("hidden");
+    setBadge($("poolSelStatus"), v.address.toLowerCase() === ADDR.defaultPool.toLowerCase() ? "default pool" : "pool loaded", "ok");
+    setUrlPool(v.address);
+    renderPoolStatic(info.liquidity);
+    renderDirection();
+    await refreshPool();
+    await updateQuote();
+    return true;
+  } catch (e) {
+    if (seq !== state.poolSeq) return false;
+    state.loading = false;
+    $("poolInput").classList.add("bad");
+    const why = e?.shortMessage || e?.message || String(e);
+    if (source === "query") {
+      showMsg(msg, "Could not use ?pool=" + v.address + ": " + why + " Using the default pool.", "warn");
+      if (v.address.toLowerCase() !== ADDR.defaultPool.toLowerCase()) return loadPool(ADDR.defaultPool, { source: "fallback" });
+    }
+    showMsg(msg, "Could not load pool " + why + (state.poolAddr ? " Active pool remains " + state.poolAddr + "." : ""), "bad");
+    setBadge($("poolSelStatus"), "error", "bad");
+    if (!state.poolAddr) setBadge($("poolStatus"), "no pool", "bad");
+    updateActions();
+    return false;
+  }
+}
+
+function renderPoolStatic(liq) {
+  const t0 = state.token0, t1 = state.token1, fee = state.fee;
+  document.title = "Swap " + t0.symbol + " ↔ " + t1.symbol + " · Uniswap V3 · Ethereum Sepolia";
+  $("routeBadge").textContent = t0.symbol + " ↔ " + t1.symbol + " · Pool fee " + feePct(fee) + " (" + fee + ")";
+  const pl = $("poolLink"); pl.textContent = state.poolAddr; pl.href = EXPLORER + "/address/" + state.poolAddr;
+  $("tokenLinks").innerHTML =
+    "<span>token0 " + esc(t0.symbol) + ": " + link(t0.address) + (t0.name ? " · " + esc(t0.name) : "") + " · " + t0.decimals + " dec</span>" +
+    "<span>token1 " + esc(t1.symbol) + ": " + link(t1.address) + (t1.name ? " · " + esc(t1.name) : "") + " · " + t1.decimals + " dec</span>";
+  $("priceULabel").textContent = "Spot price (" + t0.symbol + " per " + t1.symbol + ")";
+  $("priceWLabel").textContent = "Spot price (" + t1.symbol + " per " + t0.symbol + ")";
+  $("poolFee").textContent = feePct(fee) + " (" + fee + ") · spacing " + state.tickSpacing;
+  $("swapFeeBadge").textContent = "fee " + feePct(fee);
+  $("qFee").textContent = feePct(fee) + " (fee " + fee + ")";
+  $("posPricesLabel").textContent = "Price range (" + t0.symbol + " per " + t1.symbol + ")";
+  $("acct0Label").textContent = "Balance " + t0.symbol + " (token0)";
+  $("acct1Label").textContent = "Balance " + t1.symbol + " (token1)";
+  $("owed0Label").textContent = "tokensOwed0 (" + t0.symbol + ")";
+  $("owed1Label").textContent = "tokensOwed1 (" + t1.symbol + ")";
+  if (liq != null) $("poolLiq").textContent = liq.toString();
+  renderSignerWarning();
+}
+
+function signerCompatible() {
+  if (!state.token0 || !state.token1) return false;
+  const set = [state.token0.address.toLowerCase(), state.token1.address.toLowerCase()].sort().join(",");
+  const allowed = [SIGNER_USDC.toLowerCase(), SIGNER_WETH.toLowerCase()].sort().join(",");
+  return set === allowed;
+}
+function renderSignerWarning() {
+  const el = $("signerWarn");
+  if (!state.token0) { el.classList.add("hidden"); return; }
+  if (!signerCompatible()) {
+    showMsg(el, "Pixro allows only USDC/WETH swaps on Sepolia. This pool is " + state.token0.symbol + "/" + state.token1.symbol + ", so the device would reject the plan. MetaMask can use other Sepolia pools.", "warn");
+  } else if (!SIGNER_FEES.includes(state.fee)) {
+    showMsg(el, "Unsupported pool fee " + state.fee + ". Pixro accepts 100, 500, 3000 and 10000.", "warn");
+  } else el.classList.add("hidden");
+}
+function signerTokenName(t) {
+  const a = t.address.toLowerCase();
+  if (a === SIGNER_USDC.toLowerCase()) return "USDC";
+  if (a === SIGNER_WETH.toLowerCase()) return "WETH";
+  return t.address;
+}
+
+// ---------- Pool & position ----------
+async function refreshPool() {
+  if (!state.pool) return;
+  const seq = state.poolSeq;
+  setBadge($("poolStatus"), "atualizando…");
+  try {
+    const [s0, liq] = await Promise.all([state.pool.slot0(), state.pool.liquidity()]);
+    if (seq !== state.poolSeq) return;
+    state.sqrtPriceX96 = s0.sqrtPriceX96;
+    state.tick = Number(s0.tick);
+    const d0 = state.token0.decimals, d1 = state.token1.decimals;
+    $("poolTick").textContent = String(state.tick);
+    $("poolLiq").textContent = liq.toString();
+    $("sqrtP").textContent = s0.sqrtPriceX96.toString();
+    $("priceU").textContent = fmtNum(price0Per1(s0.sqrtPriceX96, d0, d1), 6) + " " + state.token0.symbol;
+    $("priceW").textContent = fmtNum(price1Per0(s0.sqrtPriceX96, d0, d1), 10) + " " + state.token1.symbol;
+    setBadge($("poolStatus"), "live", "ok");
+  } catch (e) {
+    if (seq !== state.poolSeq) return;
+    setBadge($("poolStatus"), "RPC error", "bad");
+    console.error(e);
+  }
+  await refreshPosition();
+  $("poolUpdated").textContent = "Last updated " + new Date().toLocaleTimeString("en-US") + " (local time) · refreshes every 15 seconds.";
+}
+
+async function positionTokenMeta(addr, index) {
+  try { return await readToken(addr, index); } catch { return { address: addr, symbol: "TKN" + index, decimals: 18, name: "" }; }
+}
+
+async function refreshPosition() {
+  const idStr = $("posId").value.trim();
+  if (!/^\d+$/.test(idStr)) { setBadge($("posStatus"), "Invalid ID", "bad"); return; }
+  const seq = state.poolSeq;
+  try {
+    const [p, owner] = await Promise.all([manager.positions(BigInt(idStr)), manager.ownerOf(BigInt(idStr))]);
+    if (seq !== state.poolSeq) return;
+    const lo = Number(p.tickLower), hi = Number(p.tickUpper), pfee = Number(p.fee);
+    const same = !!state.token0 && p.token0.toLowerCase() === state.token0.address.toLowerCase() && p.token1.toLowerCase() === state.token1.address.toLowerCase() && pfee === state.fee;
+    const [m0, m1] = same ? [state.token0, state.token1] : await Promise.all([positionTokenMeta(p.token0, 0), positionTokenMeta(p.token1, 1)]);
+    if (seq !== state.poolSeq) return;
+    $("posRange").textContent = lo + " .. " + hi + " · " + m0.symbol + "/" + m1.symbol + " fee " + pfee;
+    const hiP = 1 / tickPrice1Per0(lo, m0.decimals, m1.decimals), loP = 1 / tickPrice1Per0(hi, m0.decimals, m1.decimals);
+    $("posPrices").textContent = fmtNum(Math.min(loP, hiP), 6) + " – " + fmtNum(Math.max(loP, hiP), 6) + " " + m0.symbol + "/" + m1.symbol;
+    $("posLiq").textContent = p.liquidity.toString();
+    $("posOwner").innerHTML = link(owner, short(owner));
+    $("owed0Label").textContent = "tokensOwed0 (" + m0.symbol + ")";
+    $("owed1Label").textContent = "tokensOwed1 (" + m1.symbol + ")";
+    $("owed0").textContent = fmt(p.tokensOwed0, m0.decimals, 6) + " " + m0.symbol;
+    $("owed1").textContent = fmt(p.tokensOwed1, m1.decimals, 10) + " " + m1.symbol;
+    if (!state.token0) setBadge($("posStatus"), "no active pool", "warn");
+    else if (!same) setBadge($("posStatus"), "Different pool (" + m0.symbol + "/" + m1.symbol + " fee " + pfee + ")", "warn");
+    else if (state.tick == null) setBadge($("posStatus"), "tick unavailable", "warn");
+    else if (p.liquidity === 0n) setBadge($("posStatus"), "No liquidity", "warn");
+    else if (state.tick >= lo && state.tick < hi) setBadge($("posStatus"), "In range (active)", "ok");
+    else setBadge($("posStatus"), "Out of range", "warn");
+  } catch (e) {
+    if (seq !== state.poolSeq) return;
+    for (const id of ["posRange", "posPrices", "posLiq", "posOwner", "owed0", "owed1"]) $(id).textContent = "—";
+    setBadge($("posStatus"), "position not found", "bad");
+  }
+}
+
+// ---------- Quote ----------
+function estimateFromSpot(amountIn, tin) {
+  if (!state.sqrtPriceX96 || state.fee == null) return null;
+  const sp = state.sqrtPriceX96;
+  const afterFee = amountIn * BigInt(1000000 - state.fee);
+  if (tin.index === 0) return (afterFee * sp * sp) / (Q192 * 1000000n);
+  return (afterFee * Q192) / (sp * sp * 1000000n);
+}
+
+let quoteTimer = null;
+function scheduleQuote() { clearTimeout(quoteTimer); quoteTimer = setTimeout(updateQuote, 350); }
+
+function clearQuoteDisplay(reason) {
+  $("amountOut").textContent = "—";
+  for (const id of ["qExpected", "qMin", "qPrice"]) $(id).textContent = "—";
+  $("quoteSource").textContent = "Quote: " + reason;
+}
+
+async function updateQuote() {
+  const seq = ++state.quoteSeq;
+  if (!poolReady()) {
+    state.quote = null;
+    renderPlan();
+    clearQuoteDisplay(state.loading ? "Loading pool…" : "no pool loaded");
+    setBadge($("quoteStatus"), "—");
+    updateActions();
+    return;
+  }
+  const tin = tokenIn(), tout = tokenOut(), fee = state.fee, poolSeq = state.poolSeq;
+  const amountIn = parseAmount($("amountIn").value, tin.decimals);
+  if (amountIn == null) {
+    state.quote = null;
+    renderPlan();
+    clearQuoteDisplay("enter a valid amount");
+    setBadge($("quoteStatus"), "waiting for amount");
+    updateActions();
+    return;
+  }
+  setBadge($("quoteStatus"), "cotando…");
+  let amountOut = null, source = "";
+  try {
+    const r = await quoter.quoteExactInputSingle.staticCall({ tokenIn: tin.address, tokenOut: tout.address, amountIn, fee, sqrtPriceLimitX96: 0 });
+    amountOut = r[0] ?? r.amountOut;
+    source = "QuoterV2 (quoteExactInputSingle, fee " + fee + ")";
+  } catch (e) {
+    amountOut = estimateFromSpot(amountIn, tin);
+    source = "sqrtPriceX96 estimate (QuoterV2 unavailable, excludes price impact)";
+  }
+  if (seq !== state.quoteSeq || poolSeq !== state.poolSeq) return;
+  if (amountOut == null) {
+    state.quote = null;
+    renderPlan();
+    clearQuoteDisplay("no quote");
+    setBadge($("quoteStatus"), "no quote", "bad");
+    updateActions();
+    return;
+  }
+  const bps = BigInt(Math.round(state.slippagePct * 100));
+  const minOut = (amountOut * (10000n - bps)) / 10000n;
+  let deadline;
+  try {
+    const blk = await provider.getBlock("latest");
+    deadline = BigInt(blk.timestamp) + BigInt(Math.round(state.deadlineMin * 60));
+  } catch {
+    deadline = BigInt(Math.floor(Date.now() / 1000)) + BigInt(Math.round(state.deadlineMin * 60));
+  }
+  if (seq !== state.quoteSeq || poolSeq !== state.poolSeq) return;
+  state.quote = { amountIn, amountOut, minOut, tokenIn: tin, tokenOut: tout, fee, deadline, source };
+  const fo = tout.decimals === 6 ? 6 : Math.min(tout.decimals, 10);
+  $("amountOut").textContent = fmt(amountOut, tout.decimals, fo);
+  $("qExpected").textContent = fmt(amountOut, tout.decimals, fo) + " " + tout.symbol;
+  $("qMin").textContent = fmt(minOut, tout.decimals, fo) + " " + tout.symbol;
+  const inH = Number(formatUnits(amountIn, tin.decimals)), outH = Number(formatUnits(amountOut, tout.decimals));
+  $("qPrice").textContent = "1 " + tin.symbol + " ≈ " + fmtNum(inH > 0 ? outH / inH : NaN, 10) + " " + tout.symbol;
+  $("quoteSource").textContent = "Quote: " + source;
+  setBadge($("quoteStatus"), minOut === 0n ? "minimum is zero" : "ok", minOut === 0n ? "warn" : "ok");
+  renderPlan();
+  updateActions();
+  refreshWalletData();
+}
+
+// ---------- Signer plan ----------
+function buildPlan() {
+  const q = state.quote;
+  if (!q) return null;
+  return {
+    op: "uni_swap",
+    chain_id: "11155111",
+    token: signerTokenName(q.tokenIn),
+    token_out: signerTokenName(q.tokenOut),
+    amount: q.amountIn.toString(),
+    min_amount: q.minOut.toString(),
+    fee: q.fee,
+    deadline: q.deadline.toString(),
+    autonomous: true,
+  };
+}
+function renderPlan() {
+  renderSignerWarning();
+  const plan = buildPlan();
+  if (!plan) { $("planJson").textContent = "— (enter an amount to create a plan)"; $("psCmd").textContent = "—"; return; }
+  $("planJson").textContent = JSON.stringify(plan, null, 2);
+  const compact = JSON.stringify(plan);
+  $("psCmd").textContent =
+    "Set-Content -Encoding ascii .\\uni_swap.plan.json '" + compact + "'; " +
+    "node gateway/cli.mjs sign .\\uni_swap.plan.json | Set-Content -Encoding ascii .\\uni_swap.signed.json; " +
+    "$h = (Get-Content -Raw .\\uni_swap.signed.json | ConvertFrom-Json).tx_hash; " +
+    "node gateway/cli.mjs broadcast .\\uni_swap.signed.json --confirm $h";
+}
+
+async function copyText(text, btn, label) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+  }
+  btn.textContent = "Copied!"; setTimeout(() => { btn.textContent = label; }, 1500);
+}
+
+// ---------- Browser wallet (EIP-6963 + fallback window.ethereum) ----------
+// Discover injected providers via EIP-6963.
+// Fall back to window.ethereum when no wallet responds.
+const discoveredWallets = []; // { info: {uuid,name,icon,rdns}, provider }
+let selectedWallet = null;    // selected wallet entry
+let boundProvider = null;     // provider with bound events
+
+window.addEventListener("eip6963:announceProvider", (event) => {
+  const d = event.detail;
+  if (!d || !d.info || !d.provider || typeof d.provider.request !== "function") return;
+  if (discoveredWallets.some((w) => w.provider === d.provider || (w.info.uuid && w.info.uuid === d.info.uuid))) return;
+  discoveredWallets.push({ info: d.info, provider: d.provider });
+  if (!selectedWallet && discoveredWallets.length === 1) selectedWallet = discoveredWallets[0];
+  renderWalletPicker();
+});
+window.dispatchEvent(new Event("eip6963:requestProvider"));
+
+function walletChoices() {
+  if (discoveredWallets.length) return discoveredWallets;
+  if (window.ethereum) return [{ info: { name: window.ethereum.isPixro ? "Pixro" : "Browser wallet", rdns: "legacy" }, provider: window.ethereum }];
+  return [];
+}
+
+function eth() {
+  if (selectedWallet) return selectedWallet.provider;
+  const choices = walletChoices();
+  if (choices.length === 1) { selectedWallet = choices[0]; return selectedWallet.provider; }
+  if (choices.length > 1) return null; // precisa escolher
+  return window.ethereum || null;
+}
+
+function walletName() { return selectedWallet?.info?.name || "wallet"; }
+
+function renderWalletPicker() {
+  const choices = walletChoices();
+  for (const id of ["walletPicker", "wrapWalletPicker"]) {
+    const box = $(id); if (!box) continue;
+    box.innerHTML = "";
+    const show = choices.length > 1 || (choices.length === 1 && choices[0].info.rdns !== "legacy");
+    box.classList.toggle("hidden", !show);
+    if (!show) continue;
+    const title = document.createElement("span");
+    title.className = "label";
+    title.textContent = choices.length > 1 ? "Select wallet" : "Wallet detected";
+    box.appendChild(title);
+    for (const w of choices) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.classList.toggle("active", selectedWallet === w);
+      if (typeof w.info.icon === "string" && w.info.icon.startsWith("data:image/")) {
+        const img = document.createElement("img"); img.src = w.info.icon; img.alt = ""; b.appendChild(img);
+      }
+      const span = document.createElement("span");
+      span.textContent = w.info.name || w.info.rdns || "Wallet";
+      b.appendChild(span);
+      if (w.info.rdns) b.title = w.info.rdns;
+      b.addEventListener("click", () => selectWallet(w));
+      box.appendChild(b);
+    }
+  }
+  const label = document.querySelector("#paneWallet .row.between .label");
+  if (label) label.textContent = selectedWallet ? selectedWallet.info.name + " / EIP-1193" : "MetaMask / EIP-1193";
+}
+
+async function selectWallet(w) {
+  if (selectedWallet === w && state.account) return;
+  selectedWallet = w;
+  state.account = null;
+  state.walletChainOk = false;
+  renderWalletPicker();
+  renderWalletHeader();
+  bindProviderEvents();
+  await connectWallet();
+  await refreshWrapBalances();
+}
+
+function bindProviderEvents() {
+  const p = eth();
+  if (!p || !p.on || p === boundProvider) return;
+  boundProvider = p;
+  p.on("accountsChanged", (accs) => {
+    if (p !== eth()) return;
+    state.account = accs && accs[0] ? getAddress(accs[0]) : null;
+    renderWalletHeader(); refreshWalletData();
+  });
+  p.on("chainChanged", async () => {
+    if (p !== eth()) return;
+    if (state.account) { state.walletChainOk = BigInt(await p.request({ method: "eth_chainId" })) === CHAIN_ID; renderWalletHeader(); }
+    refreshWalletData();
+  });
+}
+
+async function connectWallet() {
+  if (!eth()) {
+    const many = walletChoices().length > 1;
+    renderWalletPicker();
+    showMsg($("walletMsg"), many ? "Multiple wallets found. Choose one above." : "No EIP-1193 wallet detected. Install Pixro or MetaMask and open this page on localhost.", "bad");
+    return;
+  }
+  bindProviderEvents();
+  try {
+    const accounts = await eth().request({ method: "eth_requestAccounts" });
+    state.account = getAddress(accounts[0]);
+    await ensureChain();
+    await refreshWalletData();
+    showMsg($("walletMsg"), "Connected via " + walletName() + ".", "ok");
+  } catch (e) {
+    showMsg($("walletMsg"), "Connection failed " + (e?.shortMessage || e?.message || e), "bad");
+  }
+}
+
+async function ensureChain() {
+  const cid = await eth().request({ method: "eth_chainId" });
+  state.walletChainOk = BigInt(cid) === CHAIN_ID;
+  if (!state.walletChainOk) {
+    try {
+      await eth().request({ method: "wallet_switchEthereumChain", params: [{ chainId: CHAIN_HEX }] });
+      state.walletChainOk = BigInt(await eth().request({ method: "eth_chainId" })) === CHAIN_ID;
+    } catch (e) {
+      if (e?.code === 4902) {
+        try {
+          await eth().request({ method: "wallet_addEthereumChain", params: [{ chainId: CHAIN_HEX, chainName: "Ethereum Sepolia", nativeCurrency: { name: "Sepolia ETH", symbol: "ETH", decimals: 18 }, rpcUrls: [RPC], blockExplorerUrls: [EXPLORER] }] });
+          state.walletChainOk = BigInt(await eth().request({ method: "eth_chainId" })) === CHAIN_ID;
+        } catch {}
+      }
+    }
+  }
+  renderWalletHeader();
+}
+
+function renderWalletHeader() {
+  if (!state.account) { setBadge($("walletStatus"), "disconnected"); $("acct").textContent = "—"; $("acctChain").textContent = "—"; return; }
+  $("acct").textContent = state.account;
+  $("acctChain").textContent = state.walletChainOk ? "Ethereum Sepolia" : "wrong network";
+  setBadge($("walletStatus"), state.walletChainOk ? "connected" : "wrong network", state.walletChainOk ? "ok" : "warn");
+  $("switchBtn").classList.toggle("hidden", state.walletChainOk);
+}
+
+async function refreshWalletData() {
+  refreshWrapBalances();
+  if (!state.account || !state.token0) { updateActions(); return; }
+  const seq = state.poolSeq;
+  try {
+    const tin = tokenIn(), tout = tokenOut();
+    const cIn = new Contract(tin.address, ERC20_ABI, provider), cOut = new Contract(tout.address, ERC20_ABI, provider);
+    const [bIn, bOut, allow] = await Promise.all([
+      cIn.balanceOf(state.account),
+      cOut.balanceOf(state.account),
+      cIn.allowance(state.account, ADDR.router),
+    ]);
+    if (seq !== state.poolSeq) return;
+    state.allowance = allow; state.balanceIn = bIn;
+    $("balIn").textContent = "Balance: " + fmt(bIn, tin.decimals, 6) + " " + tin.symbol;
+    $("balOut").textContent = "Balance: " + fmt(bOut, tout.decimals, 8) + " " + tout.symbol;
+    const b0 = tin.index === 0 ? bIn : bOut, b1 = tin.index === 0 ? bOut : bIn;
+    $("acct0").textContent = fmt(b0, state.token0.decimals, 6) + " " + state.token0.symbol;
+    $("acct1").textContent = fmt(b1, state.token1.decimals, 8) + " " + state.token1.symbol;
+    $("acctAllow").textContent = fmt(allow, tin.decimals, 6) + " " + tin.symbol;
+  } catch (e) { console.error(e); }
+  updateActions();
+}
+
+function updateActions() {
+  const q = state.quote;
+  const connected = !!state.account;
+  const needsApprove = connected && q && state.allowance != null && state.allowance < q.amountIn;
+  $("approveBtn").classList.toggle("hidden", !needsApprove || !state.walletChainOk);
+  $("approveBtn").disabled = state.busy;
+  $("approveBtn").textContent = q ? "Approve " + fmt(q.amountIn, q.tokenIn.decimals, 6) + " " + q.tokenIn.symbol + " for SwapRouter02" : "Approve";
+  let label = "Swap", disabled = false;
+  if (!poolReady()) { disabled = true; label = state.loading ? "Loading pool…" : "Load a pool"; }
+  else if (!q) { disabled = true; label = "Enter an amount"; }
+  else if (q.minOut === 0n) { disabled = true; label = "min_amount would be zero"; }
+  else if (!connected) { disabled = true; label = "Connect wallet"; }
+  else if (!state.walletChainOk) { disabled = true; label = "Switch to Ethereum Sepolia"; }
+  else if (state.balanceIn != null && state.balanceIn < q.amountIn) { disabled = true; label = "Insufficient balance of " + q.tokenIn.symbol; }
+  else if (needsApprove) { disabled = true; label = "Approve " + q.tokenIn.symbol + " primeiro"; }
+  if (state.busy) disabled = true;
+  $("swapBtn").disabled = disabled;
+  $("swapBtn").textContent = label;
+}
+
+async function approve() {
+  const q = state.quote; if (!q || !state.account) return;
+  state.busy = true; updateActions();
+  try {
+    const bp = new BrowserProvider(eth());
+    const signer = await bp.getSigner(state.account);
+    const c = new Contract(q.tokenIn.address, ERC20_ABI, signer);
+    showMsg($("walletMsg"), "Confirm approval of " + q.tokenIn.symbol + " in your wallet…");
+    const tx = await c.approve(ADDR.router, q.amountIn);
+    showMsg($("walletMsg"), 'Approval submitted: <a target="_blank" rel="noopener" href="' + EXPLORER + "/tx/" + tx.hash + '">' + tx.hash + "</a>", "", true);
+    const rc = await tx.wait();
+    showMsg($("walletMsg"), (rc.status === 1 ? 'Approval confirmed in block ' : 'Approval reverted in block ') + rc.blockNumber + ': <a target="_blank" rel="noopener" href="' + EXPLORER + "/tx/" + tx.hash + '">' + tx.hash + "</a>", rc.status === 1 ? "ok" : "bad", true);
+  } catch (e) {
+    showMsg($("walletMsg"), "Approval failed " + (e?.shortMessage || e?.reason || e?.message || e), "bad");
+  } finally {
+    state.busy = false;
+    await refreshWalletData();
+  }
+}
+
+async function executeSwap() {
+  if (!state.quote || !state.account || !poolReady()) return;
+  state.busy = true; updateActions();
+  try {
+    await updateQuote();
+    const q = state.quote;
+    if (!q || q.minOut === 0n) throw new Error("Quote unavailable");
+    const bp = new BrowserProvider(eth());
+    const signer = await bp.getSigner(state.account);
+    const inner = ROUTER_IFACE.encodeFunctionData("exactInputSingle", [{
+      tokenIn: q.tokenIn.address, tokenOut: q.tokenOut.address, fee: q.fee, recipient: state.account,
+      amountIn: q.amountIn, amountOutMinimum: q.minOut, sqrtPriceLimitX96: 0,
+    }]);
+    const data = ROUTER_IFACE.encodeFunctionData("multicall(uint256,bytes[])", [q.deadline, [inner]]);
+    showMsg($("walletMsg"), "Confirm the swap in your wallet…");
+    const tx = await signer.sendTransaction({ to: ADDR.router, data, value: 0n });
+    const txLink = '<a target="_blank" rel="noopener" href="' + EXPLORER + "/tx/" + tx.hash + '">' + tx.hash + "</a>";
+    showMsg($("walletMsg"), "Swap submitted. Waiting for confirmation " + txLink, "", true);
+    const rc = await tx.wait();
+    showMsg($("walletMsg"), (rc.status === 1 ? "Swap confirmed" : "Swap reverted") + " in block " + rc.blockNumber + " · tx " + txLink, rc.status === 1 ? "ok" : "bad", true);
+  } catch (e) {
+    showMsg($("walletMsg"), "Swap failed " + (e?.shortMessage || e?.reason || e?.message || e), "bad");
+  } finally {
+    state.busy = false;
+    await refreshWalletData();
+    await refreshPool();
+    scheduleQuote();
+  }
+}
+
+// ---------- Events ----------
+function renderDirection() {
+  const tin = tokenIn(), tout = tokenOut();
+  const dot = (t) => {
+    if (!t) return '<span class="dot generic">?</span>—';
+    const known = t.symbol === "USDC" ? "usdc" : t.symbol === "WETH" ? "weth" : "generic";
+    const glyph = t.symbol === "USDC" ? "$" : t.symbol === "WETH" ? "Ξ" : esc(t.symbol.slice(0, 1).toUpperCase());
+    return '<span class="dot ' + known + '">' + glyph + "</span>" + esc(t.symbol);
+  };
+  $("tokIn").innerHTML = dot(tin);
+  $("tokOut").innerHTML = dot(tout);
+}
+
+$("loadPoolBtn").addEventListener("click", () => loadPool($("poolInput").value));
+$("defaultPoolBtn").addEventListener("click", () => { $("poolInput").value = ADDR.defaultPool; loadPool(ADDR.defaultPool); });
+$("poolInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); loadPool($("poolInput").value); } });
+
+$("amountIn").addEventListener("input", scheduleQuote);
+$("flipBtn").addEventListener("click", () => {
+  state.zeroForOne = !state.zeroForOne;
+  $("amountIn").value = "";
+  state.allowance = null; state.balanceIn = null;
+  renderDirection();
+  refreshWalletData();
+  scheduleQuote();
+});
+$("slipChips").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-slip]"); if (!b) return;
+  state.slippagePct = Number(b.dataset.slip);
+  $("slipCustom").value = "";
+  for (const c of $("slipChips").querySelectorAll("button")) c.classList.toggle("active", c === b);
+  scheduleQuote();
+});
+$("slipCustom").addEventListener("input", () => {
+  const v = parsePct($("slipCustom").value);
+  if (v == null) return;
+  if (v < 0 || v > 50) { setBadge($("quoteStatus"), "invalid slippage", "bad"); return; }
+  state.slippagePct = v;
+  for (const c of $("slipChips").querySelectorAll("button")) c.classList.remove("active");
+  scheduleQuote();
+});
+function checkDeadline() {
+  const v = parsePct($("deadlineMin").value);
+  const warn = $("deadlineWarn");
+  if (v == null || v <= 0) { state.deadlineMin = 8; showMsg(warn, "Deadline invalid; usando 8 min.", "warn"); return; }
+  state.deadlineMin = v;
+  if (v * 60 > 600) showMsg(warn, "Pixro rejects deadlines more than 600 seconds after the latest block.", "warn");
+  else warn.classList.add("hidden");
+}
+$("deadlineMin").addEventListener("input", () => { checkDeadline(); scheduleQuote(); });
+$("refreshBtn").addEventListener("click", async () => { await refreshPool(); scheduleQuote(); });
+$("posBtn").addEventListener("click", refreshPosition);
+$("posId").addEventListener("keydown", (e) => { if (e.key === "Enter") refreshPosition(); });
+
+$("tabWallet").addEventListener("click", () => {
+  $("tabWallet").classList.add("active"); $("tabSigner").classList.remove("active");
+  $("paneWallet").classList.remove("hidden"); $("paneSigner").classList.add("hidden");
+});
+$("tabSigner").addEventListener("click", () => {
+  $("tabSigner").classList.add("active"); $("tabWallet").classList.remove("active");
+  $("paneSigner").classList.remove("hidden"); $("paneWallet").classList.add("hidden");
+  updateQuote();
+});
+$("copyJson").addEventListener("click", () => copyText($("planJson").textContent, $("copyJson"), "Copy JSON"));
+$("copyPs").addEventListener("click", () => copyText($("psCmd").textContent, $("copyPs"), "Copy PowerShell command"));
+$("dlJson").addEventListener("click", () => {
+  const blob = new Blob([$("planJson").textContent + "\n"], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "uni_swap.plan.json"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$("connectBtn").addEventListener("click", connectWallet);
+$("switchBtn").addEventListener("click", async () => { await ensureChain(); await refreshWalletData(); });
+$("approveBtn").addEventListener("click", approve);
+$("swapBtn").addEventListener("click", executeSwap);
+
+bindProviderEvents();
+
+
+// ---------- Wrap / Unwrap WETH ----------
+const weth9 = new Contract(WETH9, WETH9_IFACE, provider);
+
+function renderWrapDirection() {
+  const toWeth = state.wrapToWeth;
+  $("wrapTokIn").innerHTML = toWeth ? '<span class="dot eth">Ξ</span>ETH' : '<span class="dot weth">Ξ</span>WETH';
+  $("wrapTokOut").innerHTML = toWeth ? '<span class="dot weth">Ξ</span>WETH' : '<span class="dot eth">Ξ</span>ETH';
+  $("wrapDirLabel").textContent = toWeth ? "Direction: ETH → WETH (deposit)" : "Direction: WETH → ETH (withdraw)";
+  $("wrapSelector").textContent = toWeth ? "deposit() · 0xd0e30db0" : "withdraw(uint256) · 0x2e1a7d4d";
+  const bin = toWeth ? state.ethBal : state.wethBal, bout = toWeth ? state.wethBal : state.ethBal;
+  $("wrapBalIn").textContent = "Balance: " + (bin == null ? "—" : fmt(bin, 18, 8) + (toWeth ? " ETH" : " WETH"));
+  $("wrapBalOut").textContent = "Balance: " + (bout == null ? "—" : fmt(bout, 18, 8) + (toWeth ? " WETH" : " ETH"));
+}
+
+async function refreshWrapBalances() {
+  if (!state.account) {
+    state.ethBal = null; state.wethBal = null;
+    $("wrapBalEth").textContent = "—"; $("wrapBalWeth").textContent = "—";
+    setBadge($("wrapStatus"), "disconnected");
+    $("wrapConnectBtn").classList.remove("hidden");
+    renderWrapDirection(); updateWrapActions();
+    return;
+  }
+  try {
+    const [e, w] = await Promise.all([provider.getBalance(state.account), weth9.balanceOf(state.account)]);
+    state.ethBal = e; state.wethBal = w;
+    $("wrapBalEth").textContent = fmt(e, 18, 8) + " ETH";
+    $("wrapBalWeth").textContent = fmt(w, 18, 8) + " WETH";
+  } catch (err) { console.error(err); }
+  setBadge($("wrapStatus"), state.walletChainOk ? "connected" : "wrong network", state.walletChainOk ? "ok" : "warn");
+  $("wrapConnectBtn").classList.add("hidden");
+  renderWrapDirection(); updateWrapActions();
+}
+
+function wrapValidation() {
+  const toWeth = state.wrapToWeth;
+  const amount = parseAmount($("wrapAmount").value, 18);
+  const preview = $("wrapPreview");
+  preview.textContent = amount == null ? "—" : fmt(amount, 18, 18) + (toWeth ? " WETH" : " ETH");
+  if (!state.account) return { ok: false, label: "Connect wallet" };
+  if (!state.walletChainOk) return { ok: false, label: "Switch to Ethereum Sepolia" };
+  if (amount == null) return { ok: false, label: $("wrapAmount").value.trim() ? "Invalid amount" : "Enter an amount" };
+  if (toWeth) {
+    if (state.ethBal != null && amount > state.ethBal) return { ok: false, label: "Insufficient ETH balance" };
+    if (state.ethBal != null && state.ethBal - amount < WRAP_GAS_RESERVE) return { ok: true, amount, warn: "Less than 0.0005 ETH left for gas. Use MAX to keep a reserve." };
+  } else {
+    if (state.wethBal != null && amount > state.wethBal) return { ok: false, label: "Insufficient WETH balance" };
+    if (state.ethBal != null && state.ethBal === 0n) return { ok: true, amount, warn: "Insufficient ETH for unwrap gas." };
+  }
+  return { ok: true, amount };
+}
+
+function updateWrapActions() {
+  const v = wrapValidation();
+  const btn = $("wrapBtn");
+  btn.disabled = !v.ok || state.wrapBusy;
+  btn.textContent = state.wrapBusy ? "Waiting for confirmation…" : v.ok ? (state.wrapToWeth ? "Wrap: ETH → WETH" : "Unwrap: WETH → ETH") : v.label;
+  const warnEl = $("wrapMsg");
+  if (v.ok && v.warn && !state.wrapBusy) showMsg(warnEl, v.warn, "warn");
+  else if (warnEl.classList.contains("warn") && !v.warn) warnEl.classList.add("hidden");
+}
+
+function wrapMax() {
+  if (!state.account) { showMsg($("wrapMsg"), "Connect a wallet to use MAX.", "warn"); return; }
+  let v;
+  if (state.wrapToWeth) {
+    const b = state.ethBal ?? 0n;
+    v = b > WRAP_GAS_RESERVE ? b - WRAP_GAS_RESERVE : 0n;
+  } else v = state.wethBal ?? 0n;
+  $("wrapAmount").value = v > 0n ? formatUnits(v, 18) : "";
+  updateWrapActions();
+}
+
+async function executeWrap() {
+  const v = wrapValidation();
+  if (!v.ok || state.wrapBusy) return;
+  state.wrapBusy = true; updateWrapActions();
+  const toWeth = state.wrapToWeth;
+  try {
+    const cid = BigInt(await eth().request({ method: "eth_chainId" }));
+    if (cid !== CHAIN_ID) {
+      state.walletChainOk = false; renderWalletHeader();
+      throw new Error("Switch your wallet to Ethereum Sepolia (11155111).");
+    }
+    const bp = new BrowserProvider(eth());
+    const signer = await bp.getSigner(state.account);
+    let tx;
+    showMsg($("wrapMsg"), "Confirm the " + (toWeth ? "wrap" : "unwrap") + " in your wallet…");
+    if (toWeth) {
+      const data = WETH9_IFACE.encodeFunctionData("deposit", []);
+      if (data !== "0xd0e30db0") throw new Error("Unexpected deposit selector");
+      tx = await signer.sendTransaction({ to: WETH9, data, value: v.amount });
+    } else {
+      const data = WETH9_IFACE.encodeFunctionData("withdraw", [v.amount]);
+      if (!data.startsWith("0x2e1a7d4d")) throw new Error("Unexpected withdrawal selector");
+      tx = await signer.sendTransaction({ to: WETH9, data, value: 0n });
+    }
+    const txLink = '<a target="_blank" rel="noopener" href="' + EXPLORER + "/tx/" + tx.hash + '">' + tx.hash + "</a>";
+    showMsg($("wrapMsg"), (toWeth ? "Wrap" : "Unwrap") + " submitted. Waiting for confirmation " + txLink, "", true);
+    const rc = await tx.wait();
+    showMsg($("wrapMsg"), (toWeth ? "Wrap" : "Unwrap") + (rc.status === 1 ? " confirmed" : " reverted") + " in block " + rc.blockNumber + " · tx " + txLink, rc.status === 1 ? "ok" : "bad", true);
+    if (rc.status === 1) $("wrapAmount").value = "";
+  } catch (e) {
+    showMsg($("wrapMsg"), (toWeth ? "Wrap" : "Unwrap") + " failed: " + (e?.shortMessage || e?.reason || e?.message || e), "bad");
+  } finally {
+    state.wrapBusy = false;
+    await refreshWalletData();
+    await refreshPool();
+    scheduleQuote();
+    updateWrapActions();
+  }
+}
+
+$("wrapAmount").addEventListener("input", updateWrapActions);
+$("wrapMaxBtn").addEventListener("click", wrapMax);
+$("wrapFlipBtn").addEventListener("click", () => { state.wrapToWeth = !state.wrapToWeth; $("wrapAmount").value = ""; $("wrapMsg").classList.add("hidden"); renderWrapDirection(); updateWrapActions(); });
+$("wrapBtn").addEventListener("click", executeWrap);
+$("wrapConnectBtn").addEventListener("click", async () => { await connectWallet(); await refreshWrapBalances(); });
+renderWrapDirection();
+updateWrapActions();
+
+// ---------- Startup ----------
+checkDeadline();
+(async () => {
+  const qp = new URLSearchParams(location.search).get("pool");
+  if (qp != null && qp.trim() !== "") await loadPool(qp, { source: "query" });
+  else await loadPool(ADDR.defaultPool, { source: "init" });
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+  renderWalletPicker();
+  const p = eth();
+  if (p) {
+    bindProviderEvents();
+    try {
+      const accs = await p.request({ method: "eth_accounts" });
+      if (accs && accs[0]) {
+        state.account = getAddress(accs[0]);
+        state.walletChainOk = BigInt(await p.request({ method: "eth_chainId" })) === CHAIN_ID;
+        renderWalletHeader();
+        await refreshWalletData();
+      }
+    } catch {}
+  }
+})();
+setInterval(async () => { if (!state.pool || state.loading) return; await refreshPool(); if (!state.busy) scheduleQuote(); }, 15000);
+</script>
+</body>
+</html>

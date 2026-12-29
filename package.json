@@ -1,0 +1,21 @@
+{
+  "name": "pixro",
+  "version": "1.0.0",
+  "description": "Pixro USB gateway and browser bridge for LilyGO T-Display",
+  "private": true,
+  "engines": { "node": ">=22.15.0" },
+  "scripts": {
+    "test": "node --test gateway/*.test.mjs",
+    "wallet": "node gateway/cli.mjs",
+    "owner": "node gateway/owner.mjs",
+    "bridge": "node gateway/local-bridge.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "GPL-3.0-only",
+  "type": "commonjs",
+  "dependencies": {
+    "ethers": "^6.18.0",
+    "serialport": "^13.0.0"
+  }
+}

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8" />
+  <title>Pixro</title>
+  <link rel="stylesheet" href="wallet.css">
+</head>
+<body class="popup">
+  <header>
+    <h1><img src="brand.png" width="94" height="20" alt="Pixro"></h1>
+    <span id="envBadge" class="env badge" hidden></span>
+  </header>
+  <main>
+    <div class="card status">
+      <div class="row"><span class="k">Local bridge</span><span id="status" class="badge">checking…</span></div>
+      <div class="row"><span class="k">Wallet</span><span id="address" class="mono">—</span></div>
+      <div class="row"><span class="k">Active network</span><span id="network">—</span></div>
+      <div class="row"><span class="k">Mode</span><span id="mode" class="badge">—</span></div>
+    </div>
+    <div class="card">
+      <span class="k">Switch network</span>
+      <div class="seg" role="group" aria-label="Testnet or mainnet">
+        <button id="tabTestnet" type="button" aria-pressed="true">Testnet</button>
+        <button id="tabMainnet" type="button" class="seg-main" aria-pressed="false">Mainnet · real funds</button>
+      </div>
+      <div id="netsTestnet" class="nets" data-env="testnet">
+        <button id="netEth" type="button" data-chain="0xaa36a7">Ethereum Sepolia</button>
+        <button id="netBase" type="button" data-chain="0x14a34">Base Sepolia</button>
+        <button id="netBsc" type="button" data-chain="0x61">BNB Smart Chain Testnet</button>
+      </div>
+      <div id="netsMainnet" class="nets mainnet" data-env="mainnet" hidden>
+        <button id="netBaseMain" type="button" data-chain="0x2105" title="Base mainnet (8453)">Base</button>
+        <button id="netArbitrum" type="button" data-chain="0xa4b1" title="Arbitrum One (42161)">Arbitrum One</button>
+        <button id="netBscMain" type="button" data-chain="0x38" title="BNB Smart Chain mainnet (56)">BNB Smart Chain</button>
+        <button id="netPolygon" type="button" data-chain="0x89" title="Polygon PoS mainnet (137)">Polygon</button>
+        <button id="netRobinhood" type="button" data-chain="0x1237" title="Robinhood Chain mainnet (4663)">Robinhood Chain</button>
+      </div>
+      <div id="netNote" class="netnote"></div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <label class="k" for="port">Local port · 127.0.0.1</label>
+        <span class="row"><input id="port" type="number" min="1" max="65535" value="8788" /><button id="savePort" class="small" type="button">Save</button></span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <span class="k">Connected sites</span>
+        <button id="revokeAll" class="revoke-all" type="button" hidden>Revoke all</button>
+      </div>
+      <div id="origins" class="origins"><span class="empty">No connected sites.</span></div>
+    </div>
+    <div role="status" id="msg" class="msg"></div>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

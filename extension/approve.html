@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8" />
+  <title>Connect site · Pixro</title>
+  <link rel="stylesheet" href="wallet.css">
+</head>
+<body class="approve">
+  <header>
+    <h1><img src="brand.png" width="94" height="20" alt="Pixro"></h1>
+  </header>
+  <main>
+    <h2>Connect this site to Pixro?</h2>
+    <div class="card">
+      <span class="k">Requesting origin</span>
+      <span id="origin" class="origin">loading…</span>
+    </div>
+    <div id="mainnetWarn" class="card warn" hidden>MAINNET · Real funds at risk. Check the network and amounts on your device before approving.</div>
+    <div class="card">
+      <span class="k">This site will be able to</span>
+      <ul>
+        <li>View your wallet address</li>
+        <li>Request signatures and transactions</li>
+        <li>Request network changes</li>
+      </ul>
+    </div>
+    <p>Check the domain first. Revoke access under Connected sites.</p>
+    <div id="status" class="bad" hidden></div>
+    <div class="actions">
+      <button id="reject" class="danger" type="button">Reject</button>
+      <button id="approve" class="primary" type="button" disabled>Allow</button>
+    </div>
+  </main>
+  <script src="approve.js"></script>
+</body>
+</html>

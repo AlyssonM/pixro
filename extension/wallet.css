@@ -1,0 +1,66 @@
+:root {
+  color-scheme:dark;
+  --bg:#101818; --panel:#192e31; --edge:#304344;
+  --ink:#eef7f4; --muted:#a6bdbe; --mint:#62fad5;
+  --warn:#ffc465; --bad:#ff938e;
+  font:14px/1.4 "Segoe UI",system-ui,sans-serif;
+  background:var(--bg);color:var(--ink);
+}
+* {box-sizing:border-box}
+[hidden],.msg:empty,.netnote:empty {display:none!important}
+body,h1,h2,p,ul {margin:0}
+.popup {width:370px;max-width:100%}
+header,.row,.origin-row,.actions,.seg {display:flex;align-items:center;justify-content:space-between;gap:8px}
+header {padding:14px 18px;border-bottom:1px solid var(--edge)}
+h1 img {display:block;image-rendering:pixelated}
+main {padding:0 18px 14px}
+.card,.origins {display:grid;gap:8px;min-width:0}
+.popup .card {padding:9px 0;border-bottom:1px solid var(--edge)}
+.popup .card:last-of-type {border:0}
+.k,.empty,p {color:var(--muted);font-size:13px}
+.mono,.origin,.o,input,.badge {font-family:Consolas,monospace}
+.badge {display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:13px}
+.badge::before,.nets button.active::before,li::before {content:"";display:inline-block;width:7px;height:7px;background:currentColor}
+#mode:not(.warn)::before {display:none}
+#envBadge {text-transform:uppercase;letter-spacing:1px;font-weight:bold}
+.ok,#envBadge:not(.warn),#mode:not(.warn) {color:var(--mint)}
+.bad,.bad.badge,.origin-row button,.revoke-all {color:var(--bad)}
+.warn {color:var(--warn)}
+.status {gap:6px}
+.status .row:nth-child(2) {order:-1;display:grid;gap:0;position:relative;padding-bottom:5px}
+.status .row:nth-child(2)::after {content:"";position:absolute;right:0;top:7px;width:36px;height:36px;background:center/contain no-repeat url("wallet.svg")}
+#address {font-size:24px;letter-spacing:.3px;font-weight:700;color:var(--mint)}
+#network {font-weight:600;font-size:13px;text-align:right}
+button,input {font:inherit;border:1px solid #395051;background:#182627;color:var(--ink);border-radius:5px;padding:7px 10px}
+button {cursor:pointer;font-weight:600;font-size:13px}
+button:disabled {opacity:.55;cursor:not-allowed}
+button:hover:enabled {border-color:var(--mint);background:#233e3b}
+button:focus-visible,input:focus-visible {outline:2px solid var(--mint);outline-offset:2px}
+.seg {gap:0;background:var(--panel);padding:3px;border-radius:6px}
+.seg button {flex:1;border:0;background:transparent;color:var(--muted);padding:6px}
+.seg button:last-child {flex:1.4}
+.seg [aria-pressed=true],button.primary,button.primary:hover:enabled {background:var(--mint);color:var(--bg)}
+.seg .seg-main[aria-pressed=true] {background:var(--warn);color:var(--bg)}
+.seg button[aria-pressed=true]:hover:enabled {color:var(--ink)}
+.nets {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.nets button:last-child:nth-child(odd) {grid-column:1/-1}
+.nets button.active {background:#163631;border-color:var(--mint);color:var(--mint)}
+.nets button.active::before {margin-right:7px;vertical-align:2px}
+.mainnet button.active {color:var(--warn);background:#382c1d;border-color:var(--warn)}
+.netnote,.msg,.empty {font-size:12.5px;overflow-wrap:anywhere}
+.msg:not(:empty) {padding-top:10px}
+input {width:80px;padding:6px 7px;background:var(--bg);font-family:Consolas,monospace}
+.small {color:var(--mint)}
+.origin-row button,.revoke-all {background:transparent;padding:4px 7px;font-size:12px;flex-shrink:0}
+.o,.origin {overflow-wrap:anywhere;min-width:0;direction:ltr;unicode-bidi:isolate}
+.o {font-size:12px}
+.approve {max-width:480px;margin:auto}
+.approve main {padding-top:18px;display:grid;gap:14px}
+h2 {font-size:20px;line-height:1.2}
+.origin {font-size:16px;color:var(--mint);background:var(--panel);padding:10px;border-left:3px solid}
+.approve .warn {font-size:13px;border-left:3px solid;padding:8px 10px;background:#32291c}
+ul {list-style:none;padding:0}
+li {margin-bottom:4px;font-size:13px}
+li::before {margin-right:9px;color:var(--mint);vertical-align:1px}
+.actions button {flex:1;padding:10px;font-size:14px}
+button.primary:hover:enabled {filter:brightness(1.1)}

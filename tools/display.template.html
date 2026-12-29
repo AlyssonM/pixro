@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pixro · Display preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101516;color:#eff8f5;font:16px/1.5 "Segoe UI",sans-serif}main{max-width:760px;margin:auto;padding:5vh 20px}
+header,footer,nav,.device{display:flex;align-items:center;justify-content:space-between;gap:12px}header{border-bottom:1px solid #334140;padding-bottom:12px}h1{margin:0;font-size:22px}small,p{color:#b1c7c1}small{letter-spacing:1px}
+.device{background:#050707;border:2px solid #48504f;box-shadow:0 12px 26px #0007,inset 0 0 0 5px #181c1b;border-radius:24px;padding:clamp(12px,4vw,30px);margin:34px auto;gap:5%;max-width:635px}
+img{width:84%;aspect-ratio:240/135;image-rendering:pixelated;box-shadow:0 0 0 6px #010202}
+aside{display:grid;gap:clamp(12px,6vw,54px);justify-items:center}button{font:inherit;color:inherit;cursor:pointer;background:transparent;border:1px solid #465856;border-radius:6px;padding:6px 12px}
+aside button{font:bold 12px monospace;padding:0;width:clamp(40px,8vw,54px);aspect-ratio:1;border:3px solid #586360;background:#222926;border-radius:50%;box-shadow:0 4px #000}
+button[aria-pressed=true],button:hover,button:focus-visible{color:#101516;background:#63f7ce;border-color:#63f7ce}
+nav{flex-wrap:wrap;justify-content:center;gap:6px}nav button{font-size:14px}
+p{text-align:center;min-height:3em}footer{border-top:1px solid #334140;padding-top:14px;color:#abc3bc;font-size:14px}
+@media(max-width:500px){header,footer{flex-wrap:wrap}aside button{font-size:11px}img{width:78%}main{padding:20px 12px}}
+</style>
+<main><header><h1>Pixro</h1><small>LOCAL PREVIEW · 240 × 135</small></header>
+<div class="device"><img id="lcd" alt="Wallet display"><aside>
+<button id="next" aria-label="Top, next">Top</button><button id="ok" aria-label="Bottom, select">Bottom</button>
+</aside></div>
+<nav aria-label="Screens"></nav><p id="hint" aria-live="polite"></p>
+<footer><span>Preview only. Sample data. No USB connection.</span><span>Keyboard · → and Enter</span></footer></main>
+<script>
+const frames=/*FRAMES*/;
+const tabs={open:'Unlocked',locked:'Locked',agent:'Agent',setup:'Setup',lock:'Menu',pin:'PIN',review:'Review'};
+const lcd=document.querySelector('#lcd'),hint=document.querySelector('#hint');
+let state,home='open';
+const menu=()=>home==='locked'?['unlock','back']:home==='setup'?['import','pair','exit']:['lock','pair','exit'];
+function show(s){
+  if(['open','locked','agent','setup'].includes(s))home=s;
+  state=s;lcd.src=frames[s];lcd.alt=tabs[s]||s;
+  hint.textContent=({review:'First review page. Press either button to return home.',pin:'Sample digits only. Never enter your PIN here. Press either button to return.',agent:'AGENT indicates an active policy. Press either button to open the menu.',setup:'The vault is empty. Press either button to open the menu.'})[s] ||
+    (menu().includes(s)?'Top moves to the next option. Bottom selects it. Pairing and import are disabled in this preview.':'Press either button to open the menu.');
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===s)));
+}
+function press(ok){
+  const items=menu(),i=items.indexOf(state);
+  if(state==='pin'||state==='review')return show(home);
+  if(i<0)return show(items[0]);
+  if(!ok)return show(items[(i+1)%items.length]);
+  show(state==='lock'?'locked':state==='unlock'?'pin':home);
+}
+for(const [k,v] of Object.entries(tabs)){
+  const b=document.createElement('button');b.textContent=v;b.dataset.id=k;
+  b.onclick=()=>{if(k==='lock')home='open';show(k)};document.querySelector('nav').append(b);
+}
+document.querySelector('#next').onclick=()=>press(false);
+document.querySelector('#ok').onclick=()=>press(true);
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||(e.key==='Enter'&&e.target.tagName!=='BUTTON')){e.preventDefault();press(e.key==='Enter')}
+});
+show('open');
+</script></html>
