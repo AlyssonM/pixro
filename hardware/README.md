@@ -23,7 +23,9 @@ View the display in landscape orientation with USB-C on the right. Leave both bu
 
 [Display driver](../firmware/main/local_ui.c) · [USB serial](../firmware/main/serial_secure.c) at 115200 bit/s, 8N1. Use one serial client at a time.
 
-## Flash layout
+## Development flash layout
+
+The [secure build](../docs/secure-build.md) uses incompatible offsets. Never mix the two layouts.
 
 | Region | Offset | Size |
 | --- | --- | --- |

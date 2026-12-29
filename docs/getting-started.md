@@ -10,6 +10,8 @@ pio device list
 
 ## First installation on a blank board
 
+These steps use the development profile only. Do not substitute the [secure build](secure-build.md) in upload commands.
+
 Skip flashing and import if you already have a configured device. The upload command writes the bootloader, partition table and application. Use only a blank test board. Never erase a device containing your only copy of a wallet.
 
 Close serial monitors, release both buttons and check the port.

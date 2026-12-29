@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added a build-only ESP32 revision 3+ profile with Secure Boot V2, Release-mode flash encryption, encrypted NVS and CI checks. The default installation is unchanged.
+
 ## 0.1.0-dev.1 · Developer Preview
 
 - Introduced Pixro branding and English device screens, browser controls, CLI messages and documentation.

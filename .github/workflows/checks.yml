@@ -27,6 +27,8 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install platformio==6.2.0
       - run: pio run -d firmware -e ${{ matrix.profile }}
+      - if: matrix.profile == 'tdisplay_secure'
+        run: python tests/check_secure_build.py
   enclosure:
     runs-on: ubuntu-latest
     steps:

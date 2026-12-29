@@ -6,7 +6,7 @@
 
 [Get started](docs/getting-started.md) · [Build the hardware](hardware/README.md) · [Browser extension](extension/README.md) · [Developer guide](docs/software.md) · [Security](SECURITY.md)
 
-> **Use a disposable test account with no real funds.** The current build has no Secure Boot or flash encryption. Physical access can compromise the device. The project has had an internal review only. Start with the simulator or a dry run.
+> **Use a disposable test account with no real funds.** The default development build has no Secure Boot or flash encryption. The [secure build profile](docs/secure-build.md) targets ESP32 revision 3.0+ with Secure Boot V2, Release-mode flash encryption and encrypted NVS. It is build-only and requires external signing. Physical access can compromise the device. The project has had an internal review only. Start with the simulator or a dry run.
 
 ## Try Pixro
 
