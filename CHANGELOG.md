@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-dev.1 · Developer Preview
 
 - Introduced Pixro branding and English device screens, browser controls, CLI messages and documentation.
 - Updated browser extension to 1.2.0 with Pixro provider discovery. Reload the extension and refresh open tabs.

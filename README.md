@@ -1,6 +1,6 @@
 ![Pixro hardware wallet in graphite and mint, front and back](docs/assets/pixro-2a.png)
 
-# Pixro
+# Pixro · Developer Preview
 
 **An experimental EVM hardware wallet for people and software agents.** Import a recovery phrase on a LilyGO T-Display, review transactions on its screen and approve them with two buttons. An optional, time-limited policy lets a native agent request specific operations within limits you set on the device.
 
