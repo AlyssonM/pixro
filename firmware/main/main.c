@@ -9,6 +9,7 @@
 #include "esp_timer.h"
 #include "bootloader_random.h"
 #include "nvs_flash.h"
+#include "security_profile.h"
 #include "cJSON.h"
 #include "wally_bip39.h"
 #include "wally_core.h"
@@ -514,6 +515,12 @@ static void json_free(void *v) {
     size_t n=p->size; secure_wipe(p,sizeof(*p)+n); free(p);
 }
 void app_main(void) {
+#ifdef PIXRO_SECURE_BUILD
+    // Never open NVS or start serial services on a partially protected unit.
+    if (!pixro_security_ready()) {
+        for (;;) vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+#endif
     /* Radio stays off. Enable the ESP32 SAR entropy source for esp_random. */
     bootloader_random_enable();
     if(nvs_flash_init()!=ESP_OK || !ui_init() || !serial_secure_init()) {

@@ -37,3 +37,7 @@ firmware/sdkconfig.tdisplay
 *.log
 __pycache__/
 *.pyc
+firmware/sdkconfig.tdisplay_secure
+*.der
+*.p8
+*.pfx
