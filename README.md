@@ -6,14 +6,27 @@
 
 [Get started](docs/getting-started.md) · [Build the hardware](hardware/README.md) · [Browser extension](extension/README.md) · [Developer guide](docs/software.md) · [Security](SECURITY.md)
 
-> **Use a disposable test account with no real funds.** The default development build has no Secure Boot or flash encryption. The [secure build profile](docs/secure-build.md) targets ESP32 revision 3.0+ with Secure Boot V2, Release-mode flash encryption and encrypted NVS. It is build-only and requires external signing. Physical access can compromise the device. The project has had an internal review only. Start with the simulator or a dry run.
+> **Developer Preview.** Use a disposable test account with no real funds. The project has had an internal review only. Start with the simulator or a dry run.
+
+## Default firmware build
+
+PlatformIO selects [`tdisplay_secure`](docs/secure-build.md) by default. It targets ESP32 revision 3.0 or later with **Secure Boot V2, Release-mode flash encryption and encrypted NVS**.
+
+```sh
+pio run -d firmware
+python tests/check_secure_build.py
+```
+
+The build produces **unsigned images for external signing**. Direct upload is blocked. Compiling does not provision a device or change its eFuses. The secure layout is incompatible with existing development installations.
+
+For a blank test board, the [development installation](docs/getting-started.md) requires an explicit `-e tdisplay`. That profile leaves Secure Boot and flash encryption off.
 
 ## Try Pixro
 
 | Goal | Start here |
 | --- | --- |
 | Preview the controls | Download [the standalone simulator](docs/display.html) and open it locally. All data is simulated. |
-| Build a wallet | Check the [parts list and pinout](hardware/README.md), then [flash a blank board](docs/getting-started.md). |
+| Build a wallet | Check the [parts list and pinout](hardware/README.md), then [flash a blank development board](docs/getting-started.md). |
 | Print the enclosure | Build [Press 01](hardware/case/README.md) from editable source or use the included screwless 3MF prototype. |
 | Connect a browser | Install [Pixro for Chrome or Edge](extension/README.md) and run the [local bridge](docs/local-bridge.md). |
 | Integrate an agent | Review the [gateway CLI](gateway/README.md), [device policy](components/agent_policy/agent_policy.c) and [session limits](components/agent_session/agent_session.c). |

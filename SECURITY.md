@@ -2,7 +2,7 @@
 
 Pixro is experimental. No version is approved for holding real funds. Use a disposable account and test networks. Only the current development branch receives fixes.
 
-Read the [internal security review](docs/security-review.md). The default firmware lacks Secure Boot and flash encryption. The optional [secure profile](docs/secure-build.md) has no supported provisioning path yet. A compromised computer or physical access to the board can undermine the setup. A PIN and a screen do not eliminate these risks.
+Read the [internal security review](docs/security-review.md). The default [secure build](docs/secure-build.md) requires external signing and has no supported provisioning path yet. The opt-in development firmware lacks Secure Boot and flash encryption. A compromised computer or physical access to the board can undermine the setup. A PIN and a screen do not eliminate these risks.
 
 ## Reporting
 

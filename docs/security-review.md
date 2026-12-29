@@ -4,7 +4,7 @@ This is an English summary of the original defensive review and later remediatio
 
 ## High · Device integrity and physical access · open
 
-The optional [secure build](secure-build.md) adds build-time and startup checks. Physical validation and an update path remain open. The default build disables Secure Boot and flash encryption. The [partition map](../firmware/partitions.csv) uses ordinary NVS. The [vault](../firmware/components/vault/wallet_vault.c) encrypts recovery material with a PIN-derived key. The eight-digit PIN has limited entropy. Physical access to stored data or substitution of firmware can defeat assumptions about the on-device attempt counter, USB credential and trusted display. Checksums verify file integrity against a known digest only.
+The default [secure build](secure-build.md) adds build-time and startup checks. Physical validation and an update path remain open. The opt-in development build disables Secure Boot and flash encryption. The [partition map](../firmware/partitions.csv) uses ordinary NVS. The [vault](../firmware/components/vault/wallet_vault.c) encrypts recovery material with a PIN-derived key. The eight-digit PIN has limited entropy. Physical access to stored data or substitution of firmware can defeat assumptions about the on-device attempt counter, USB credential and trusted display. Checksums verify file integrity against a known digest only.
 
 Before production, review a signed build, credential protection, recovery and installation rights on dedicated test devices. Do not provision irreversible security settings on a funded board. Require a tested migration, independent recovery and a documented update process.
 

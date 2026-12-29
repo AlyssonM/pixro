@@ -8,9 +8,13 @@ npm test
 pio device list
 ```
 
+## Build the default secure profile
+
+Run `pio run -d firmware` and then `python tests/check_secure_build.py`. This is a [build-only profile](secure-build.md) for ESP32 revision 3.0 or newer. It requires external signing. Do not flash these files.
+
 ## First installation on a blank board
 
-These steps use the development profile only. Do not substitute the [secure build](secure-build.md) in upload commands.
+These steps explicitly select `tdisplay` for testing without Secure Boot, flash encryption or NVS encryption. Do not substitute the [secure build](secure-build.md) in upload commands.
 
 Skip flashing and import if you already have a configured device. The upload command writes the bootloader, partition table and application. Use only a blank test board. Never erase a device containing your only copy of a wallet.
 

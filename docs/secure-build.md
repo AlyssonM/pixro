@@ -1,8 +1,8 @@
 # Pixro secure build profile
 
-**Build-only Developer Preview. Do not flash these files.** No device is provisioned by compiling this profile. No private key, production signature, pre-encrypted firmware or eFuse provisioning script is provided. The standard installation instructions apply only to the development profile.
+**Build-only Developer Preview. Do not flash these files.** No device is provisioned by compiling this profile. No private key, production signature, pre-encrypted firmware or eFuse provisioning script is provided. PlatformIO selects this secure profile unless you explicitly choose the development environment.
 
-| Property | tdisplay (default) | tdisplay_secure |
+| Property | tdisplay (opt-in development) | tdisplay_secure (default) |
 | --- | --- | --- |
 | Board | Classic ESP32 T-Display, 4 MB | Same board, ESP32 revision 3.0 or later |
 | Secure Boot | Off | V2, RSA, external signing required |
@@ -16,7 +16,7 @@
 Install the [build dependencies](software.md). From the repository root run:
 
 ```sh
-pio run -d firmware -e tdisplay_secure
+pio run -d firmware
 python tests/check_secure_build.py
 ```
 

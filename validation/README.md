@@ -4,7 +4,8 @@ Run these commands from the repository root after [installing dependencies](../d
 
 ```powershell
 npm test
-pio run -d firmware -e tdisplay
+pio run -d firmware
+python tests/check_secure_build.py
 New-Item -ItemType Directory -Force build | Out-Null
 uvx --from ziglang python-zig cc -Ifirmware/main -Ifirmware/components/vault -Ifirmware/components/libwally-core/upstream/include tests/test_word_picker.c -o build/test_picker.exe
 .\build\test_picker.exe

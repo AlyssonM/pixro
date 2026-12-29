@@ -50,7 +50,7 @@ for filename, capacity in (("bootloader.bin", 0xF000), ("firmware.bin", 0x3E0000
 
 # Never autodetect a device. Reject before transport setup.
 probe = subprocess.run(
-    ["pio", "run", "-d", "firmware", "-e", "tdisplay_secure", "-t", "upload",
+    ["pio", "run", "-d", "firmware", "-t", "upload",
      "--upload-port", "PIXRO_NO_DEVICE"], cwd=root, capture_output=True, text=True,
 )
 require(probe.returncode != 0 and "Pixro secure profile is build-only" in
