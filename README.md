@@ -1,5 +1,7 @@
 ![Pixro hardware wallet in graphite and mint, front and back](docs/assets/pixro-2a.png)
 
+[![Release](https://img.shields.io/github/v/release/AlyssonM/pixro?include_prereleases&label=release&color=007ec6)](https://github.com/AlyssonM/pixro/releases) [![Extension](https://img.shields.io/badge/extension-v1.2.0-007ec6)](extension/README.md) [![Checks](https://img.shields.io/github/actions/workflow/status/AlyssonM/pixro/checks.yml?branch=main&label=checks)](https://github.com/AlyssonM/pixro/actions/workflows/checks.yml) [![Software license](https://img.shields.io/badge/software-GPL--3.0--only-97ca00)](LICENSE) [![Hardware license](https://img.shields.io/badge/hardware-CERN--OHL--S--2.0-97ca00)](LICENSES/CERN-OHL-S-2.0.txt)
+
 # Pixro · Developer Preview
 
 **An experimental EVM hardware wallet for people and software agents.** Import a recovery phrase on a LilyGO T-Display, review transactions on its screen and approve them with two buttons. An optional, time-limited policy lets a native agent request specific operations within limits you set on the device.
