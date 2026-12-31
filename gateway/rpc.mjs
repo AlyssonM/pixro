@@ -2,10 +2,47 @@ import {JsonRpcProvider, TypedDataEncoder, getAddress, ZeroAddress, formatUnits,
 import {NETWORKS, ABI, buildRequest, verifySigned} from './transactions.mjs';
 import {upstreamRpcUrls} from './local-bridge.mjs';
 import {parsePsk, requestDevice} from './serial.mjs';
+import {loadSerialPsk, loadRelayToken} from './secrets.mjs';
 
-export function device(payload, timeoutMs = 15000) {
-  return requestDevice({port: process.env.WALLET_SERIAL_PORT, psk: parsePsk(process.env.WALLET_SERIAL_PSK_HEX), timeoutMs}, payload)
-    .then(r => { if (!r.ok) throw new Error('Device rejected request: ' + (r.error ?? 'unknown')); return r; });
+let cachedPsk;
+let cachedRelayToken;
+let relayTokenLoaded = false;
+
+async function resolvePsk() {
+  if (cachedPsk) return cachedPsk;
+  if (process.env.WALLET_SERIAL_PSK_HEX) {
+    cachedPsk = parsePsk(process.env.WALLET_SERIAL_PSK_HEX);
+    return cachedPsk;
+  }
+  cachedPsk = parsePsk(await loadSerialPsk());
+  return cachedPsk;
+}
+
+async function resolveRelayToken() {
+  if (relayTokenLoaded) return cachedRelayToken;
+  relayTokenLoaded = true;
+  if (process.env.PIXRO_RELAY_TOKEN) {
+    cachedRelayToken = process.env.PIXRO_RELAY_TOKEN;
+    return cachedRelayToken;
+  }
+  if (!process.env.PIXRO_SERIAL_URL) return undefined;
+  cachedRelayToken = await loadRelayToken();
+  return cachedRelayToken;
+}
+
+export async function device(payload, timeoutMs = 15000) {
+  const psk = await resolvePsk();
+  const relayToken = await resolveRelayToken();
+  return requestDevice({
+    port: process.env.WALLET_SERIAL_PORT,
+    url: process.env.PIXRO_SERIAL_URL,
+    relayToken,
+    psk,
+    timeoutMs
+  }, payload).then(r => {
+    if (!r.ok) throw new Error('Device rejected request: ' + (r.error ?? 'unknown'));
+    return r;
+  });
 }
 export async function walletAddress() { return getAddress((await device({op:'status'})).address); }
 // Same upstream list/fallback order as the bridge proxy: env override first, then per-network

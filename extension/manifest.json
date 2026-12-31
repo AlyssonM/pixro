@@ -1,13 +1,17 @@
 {
   "manifest_version": 3,
   "name": "Pixro",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Connect Web3 apps to Pixro through the local USB bridge.",
   "permissions": [
     "storage"
   ],
   "host_permissions": [
-    "http://127.0.0.1/*"
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*"
   ],
   "background": {
     "service_worker": "background.js"

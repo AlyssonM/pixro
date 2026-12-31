@@ -8,7 +8,8 @@
     "test": "node --test gateway/*.test.mjs",
     "wallet": "node gateway/cli.mjs",
     "owner": "node gateway/owner.mjs",
-    "bridge": "node gateway/local-bridge.mjs"
+    "bridge": "node gateway/local-bridge.mjs",
+    "relay": "node gateway/serial-relay.mjs"
   },
   "keywords": [],
   "author": "",

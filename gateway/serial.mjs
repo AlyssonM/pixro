@@ -1,6 +1,7 @@
 import {WindowsUart} from './windows-uart.mjs';
 import {createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual} from 'node:crypto';
 import {SerialPort} from 'serialport';
+import {TcpUart, parseSerialUrl} from './tcp-uart.mjs';
 
 const prefix = 'wallet-serial-v1/';
 const mac = (key, role, host, device) => createHmac('sha256', key).update(prefix + role).update(host).update(device).digest();
@@ -32,15 +33,34 @@ function withSerialLock(fn) {
   serialQueue = next.catch(() => {});
   return next;
 }
+
+export function resolveSerialTarget(opts = {}) {
+  const url = opts.url ?? opts.serialUrl ?? process.env.PIXRO_SERIAL_URL;
+  if (url) return {kind: 'tcp', ...parseSerialUrl(url), token: opts.relayToken ?? process.env.PIXRO_RELAY_TOKEN};
+  const port = opts.port ?? process.env.WALLET_SERIAL_PORT;
+  if (!port) throw new Error('WALLET_SERIAL_PORT or PIXRO_SERIAL_URL is required');
+  return {kind: 'local', port};
+}
+
+function createTransport(target, baudRate, serialFactory) {
+  if (serialFactory) return serialFactory();
+  if (target.kind === 'tcp') {
+    if (!target.token) throw new Error('PIXRO_RELAY_TOKEN is required for tcp:// serial URLs');
+    return new TcpUart({host: target.host, port: target.port, token: target.token});
+  }
+  if (process.platform === 'win32') return new WindowsUart(target.port, baudRate);
+  return new SerialPort({path: target.port, baudRate, autoOpen: false});
+}
+
 export function requestDevice(opts, payload) {
   return withSerialLock(() => requestDeviceUnlocked(opts, payload));
 }
-async function requestDeviceUnlocked({port, psk, baudRate = 115200, timeoutMs = 15000, serialFactory}, payload) {
-  if (!port) throw new Error('WALLET_SERIAL_PORT is required');
-  const serial = serialFactory ? serialFactory() : process.platform === 'win32' ? new WindowsUart(port,baudRate) : new SerialPort({path: port, baudRate, autoOpen: false});
+async function requestDeviceUnlocked({port, psk, baudRate = 115200, timeoutMs = 15000, serialFactory, url, serialUrl, relayToken}, payload) {
+  const target = resolveSerialTarget({port, url, serialUrl, relayToken});
+  const serial = createTransport(target, baudRate, serialFactory);
   const lines = []; let waiter, pending = '', failure;
   const fail = e => { failure = e; if (waiter) { const w = waiter; waiter = null; w.reject(e); } };
-  serial.on('error', fail); serial.on('close', () => fail(new Error('Serial port closed')));
+  serial.on('error', fail); serial.on('close', () => fail(new Error(target.kind === 'tcp' ? 'TCP serial relay closed' : 'Serial port closed')));
   serial.on('data', chunk => {
     pending += chunk.toString('ascii');
     if (pending.length > 131072) return fail(new Error('Serial frame too large'));
