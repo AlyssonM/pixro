@@ -494,15 +494,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           }
           const host = patch.bridgeHost !== undefined ? patch.bridgeHost : await getHost();
           const port = patch.bridgePort !== undefined ? patch.bridgePort : await getPort();
-          if (host !== DEFAULT_HOST && host !== "localhost") {
-            try {
-              const origin = "http://" + host + (port ? ":" + port : "") + "/";
-              const ok = await chrome.permissions.request({ origins: [origin, "http://" + host + "/*"] });
-              if (!ok) return { ok: false, error: "Host permission denied for " + host };
-            } catch (e) {
-              return { ok: false, error: "Could not request host permission: " + (e && e.message || e) };
-            }
-          }
+          // Host permission is requested by the popup (needs a user gesture); the setting is saved regardless.
           if (Object.keys(patch).length) await chrome.storage.local.set(patch);
           lastChainHex = null;
           return getHealth();

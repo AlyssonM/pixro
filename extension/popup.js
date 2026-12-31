@@ -49,11 +49,15 @@
 
   function setView(next) { view = next === "mainnet" ? "mainnet" : "testnet"; renderView(); }
 
+  let bridgeDirty = false;
+  for (const id of ["host", "port", "token"]) { const el = document.getElementById(id); if (el) el.addEventListener("input", () => { bridgeDirty = true; }); }
   async function refresh() {
     const h = await send({ type: "GET_HEALTH" });
     online = !!(h && h.online);
-    $("port").value = h && h.port ? h.port : DEFAULT_PORT;
-    if (h && h.host) $("host").value = h.host;
+    if (!bridgeDirty) {
+      $("port").value = h && h.port ? h.port : DEFAULT_PORT;
+      if (h && h.host) $("host").value = h.host;
+    }
     if (!online) {
       setBadge($("status"), "offline", "bad");
       $("address").title = ""; $("address").textContent = "—"; $("network").textContent = "—";
@@ -110,8 +114,17 @@
     const p = Number($("port").value);
     const host = ($("host").value || "127.0.0.1").trim();
     const token = $("token").value || "";
+    // Save first: the permission prompt may close the popup before the request resolves.
     const r = await send({ type: "SET_BRIDGE", port: p, host, token });
     if (!r || (r.ok === false && r.error)) { msg((r && r.error) || "Could not save bridge settings", true); return; }
+    if (host !== "127.0.0.1" && host !== "localhost") {
+      try {
+        const origins = ["http://" + host + "/*"];
+        const has = await chrome.permissions.contains({ origins });
+        if (!has && !(await chrome.permissions.request({ origins }))) { msg("Saved, but host permission denied for " + host, true); return; }
+      } catch (e) { msg("Saved, but could not request host permission: " + (e && e.message || e), true); return; }
+    }
+    bridgeDirty = false;
     await refresh();
   });
   $("port").addEventListener("keydown", (e) => { if (e.key === "Enter") $("savePort").click(); });
