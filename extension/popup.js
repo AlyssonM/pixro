@@ -53,6 +53,7 @@
     const h = await send({ type: "GET_HEALTH" });
     online = !!(h && h.online);
     $("port").value = h && h.port ? h.port : DEFAULT_PORT;
+    if (h && h.host) $("host").value = h.host;
     if (!online) {
       setBadge($("status"), "offline", "bad");
       $("address").title = ""; $("address").textContent = "—"; $("network").textContent = "—";
@@ -63,7 +64,8 @@
       activeIsMainnet = false;
       for (const b of netButtons()) { b.disabled = true; b.classList.remove("active"); b.removeAttribute("aria-pressed"); }
       renderView();
-      msg("Bridge offline at 127.0.0.1:" + ((h && h.port) || DEFAULT_PORT) + ". Start the bridge on your USB port.", true);
+      const where = (h && h.host ? h.host : "127.0.0.1") + ":" + ((h && h.port) || DEFAULT_PORT);
+      msg("Bridge offline at " + where + ". Start the gateway/relay or check host/token.", true);
       return;
     }
     const s = h.health;
@@ -106,11 +108,21 @@
   $("tabMainnet").addEventListener("click", () => setView("mainnet"));
   $("savePort").addEventListener("click", async () => {
     const p = Number($("port").value);
-    const r = await send({ type: "SET_PORT", port: p });
-    if (!r || r.ok === false && r.error) { msg("Invalid port", true); return; }
+    const host = ($("host").value || "127.0.0.1").trim();
+    const token = $("token").value || "";
+    const r = await send({ type: "SET_BRIDGE", port: p, host, token });
+    if (!r || (r.ok === false && r.error)) { msg((r && r.error) || "Could not save bridge settings", true); return; }
     await refresh();
   });
   $("port").addEventListener("keydown", (e) => { if (e.key === "Enter") $("savePort").click(); });
+  $("host").addEventListener("keydown", (e) => { if (e.key === "Enter") $("savePort").click(); });
+  $("token").addEventListener("keydown", (e) => { if (e.key === "Enter") $("savePort").click(); });
+  // Restore token from storage for editing (not returned by GET_HEALTH).
+  chrome.storage.local.get(["bridgeHost", "bridgeToken", "bridgePort"], (o) => {
+    if (o && o.bridgeHost) $("host").value = o.bridgeHost;
+    if (o && o.bridgeToken) $("token").value = o.bridgeToken;
+    if (o && o.bridgePort) $("port").value = o.bridgePort;
+  });
 
   // Connected sites (per-origin permissions). Revoking notifies the site's tabs
   // with accountsChanged: [] from the service worker.

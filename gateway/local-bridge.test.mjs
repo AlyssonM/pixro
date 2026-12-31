@@ -8,7 +8,7 @@ import path from 'node:path';
 import {Interface, Wallet, hashMessage, hexlify, toUtf8Bytes} from 'ethers';
 import {buildRequest, ABI, NETWORKS} from './transactions.mjs';
 import {decodeTransaction, positionLookupId, UnsupportedTransactionError, isAutonomousEligible} from './tx-decoder.mjs';
-import {createLocalBridge, createHttpServer, listen, isAllowedOrigin, runCli, upstreamRpcUrl, MAINNET_CHAINS, isMainnetChain, chainSupportsTransactions} from './local-bridge.mjs';
+import {createLocalBridge, createHttpServer, listen, isAllowedOrigin, isAllowedHost, bearerMatches, runCli, upstreamRpcUrl, MAINNET_CHAINS, isMainnetChain, chainSupportsTransactions} from './local-bridge.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -512,7 +512,8 @@ test('extension: manifest.json is valid MV3 and scripts pass node --check', () =
     assert.match(html, /lang="en-US"/);
     assert.match(html, /alt="Pixro"/);
   }
-  assert.deepEqual(m.host_permissions, ['http://127.0.0.1/*']);
+  assert.deepEqual(m.host_permissions, ['http://127.0.0.1/*', 'http://localhost/*']);
+  assert.ok(Array.isArray(m.optional_host_permissions) && m.optional_host_permissions.includes('http://*/*'));
   assert.equal(m.background.service_worker, 'background.js');
   assert.equal(m.action.default_popup, 'popup.html');
   const main = m.content_scripts.find(c => c.world === 'MAIN');
@@ -1540,4 +1541,79 @@ test('autonomous HTTP requires a private native client and fails closed without 
     assert.equal((await s.rpc('eth_chainId')).status,200);
     assert.equal(s.calls.length,0);
   } finally { await s.close(); }
+});
+
+test('remote bind requires bridge bearer token; unauthenticated /health is liveness-only', async () => {
+  const bridgeToken = 'ab'.repeat(32);
+  assert.throws(
+    () => createHttpServer(createLocalBridge({signerAddress: wallet}), {bindHost: '0.0.0.0'}),
+    /PIXRO_BRIDGE_TOKEN/
+  );
+  const bridge = createLocalBridge({
+    signerAddress: wallet,
+    getBlockTime: async () => BLOCK,
+    onSignAndBroadcast: async () => ({hash: HASH}),
+    proxyRpc: async (_c, payload) => ({jsonrpc: '2.0', id: payload.id, result: '0xaa36a7'}),
+    log: () => {}
+  });
+  const server = createHttpServer(bridge, {bindHost: '0.0.0.0', bridgeToken, log: () => {}});
+  const addr = await listen(server, 0, '127.0.0.1'); // listen locally; auth policy still uses bindHost
+  const base = 'http://127.0.0.1:' + addr.port;
+  try {
+    assert.equal(isAllowedHost('100.93.136.8:8788', {bindHost: '0.0.0.0'}), true);
+    assert.equal(isAllowedHost('evil.example', {bindHost: '127.0.0.1'}), false);
+    assert.equal(bearerMatches('Bearer ' + bridgeToken, bridgeToken), true);
+    assert.equal(bearerMatches('Bearer nope', bridgeToken), false);
+
+    const live = await fetch(base + '/health', {headers: {host: '100.93.136.8:' + addr.port}});
+    assert.equal(live.status, 200);
+    assert.deepEqual(await live.json(), {ok: true});
+
+    const denied = await fetch(base + '/rpc', {
+      method: 'POST',
+      headers: {'content-type': 'application/json', host: '100.93.136.8:' + addr.port},
+      body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: []})
+    });
+    assert.equal(denied.status, 401);
+
+    const full = await fetch(base + '/health', {
+      headers: {host: '100.93.136.8:' + addr.port, authorization: 'Bearer ' + bridgeToken}
+    });
+    assert.equal(full.status, 200);
+    const body = await full.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.address, wallet);
+    assert.equal(body.board, 'ok');
+
+    const rpc = await fetch(base + '/rpc', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        host: '100.93.136.8:' + addr.port,
+        authorization: 'Bearer ' + bridgeToken
+      },
+      body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: []})
+    });
+    assert.equal(rpc.status, 200);
+    assert.equal((await rpc.json()).result, '0xaa36a7');
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('loopback /health reports board unavailable when the wallet cannot be resolved', async () => {
+  const bridge = createLocalBridge({
+    getWalletAddress: async () => { throw new Error('board offline'); },
+    log: () => {}
+  });
+  const server = createHttpServer(bridge, {log: () => {}});
+  const addr = await listen(server, 0);
+  try {
+    const h = await (await fetch('http://127.0.0.1:' + addr.port + '/health')).json();
+    assert.equal(h.ok, true);
+    assert.equal(h.board, 'unavailable');
+    assert.match(h.boardError, /board offline/);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
 });

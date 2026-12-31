@@ -1,0 +1,14 @@
+[Unit]
+Description=Update Pixro gateway image from GHCR (with rollback)
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/pixro/deploy/rpi
+ExecStart=/opt/pixro/deploy/rpi/update-gateway.sh
+Nice=10
+# Disk is tight on the Pi; avoid unbounded logs.
+StandardOutput=journal
+StandardError=journal

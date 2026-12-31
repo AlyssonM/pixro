@@ -39,9 +39,18 @@
     </div>
     <div class="card">
       <div class="row">
-        <label class="k" for="port">Local port · 127.0.0.1</label>
-        <span class="row"><input id="port" type="number" min="1" max="65535" value="8788" /><button id="savePort" class="small" type="button">Save</button></span>
+        <label class="k" for="host">Bridge host</label>
+        <input id="host" type="text" value="127.0.0.1" autocomplete="off" spellcheck="false" />
       </div>
+      <div class="row">
+        <label class="k" for="port">Port</label>
+        <span class="row"><input id="port" type="number" min="1" max="65535" value="8788" /></span>
+      </div>
+      <div class="row">
+        <label class="k" for="token">Bearer token</label>
+        <input id="token" type="password" value="" placeholder="required off localhost" autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="row"><span class="k"></span><button id="savePort" class="small" type="button">Save</button></div>
     </div>
     <div class="card">
       <div class="row">

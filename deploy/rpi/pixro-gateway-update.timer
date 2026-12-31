@@ -1,0 +1,11 @@
+[Unit]
+Description=Check GHCR for Pixro gateway updates
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+Persistent=true
+Unit=pixro-gateway-update.service
+
+[Install]
+WantedBy=timers.target

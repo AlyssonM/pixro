@@ -16,6 +16,7 @@ import {NETWORKS, ABI, buildRequest} from './transactions.mjs';
 import {decodeTransaction, positionLookupId, UnsupportedTransactionError, normalizeChainId, SUPPORTED_CHAINS, aaveMaxAmountRequest, erc20UnlimitedApproveRequest, isAutonomousEligible} from './tx-decoder.mjs';
 import {preparePersonalSignRequest, prepareTypedDataRequest} from './rpc.mjs';
 import {getRobinhoodStatus, validateRobinhoodSwap, buildRobinhoodSwapTx, ROBINHOOD_RPC_DEFAULT} from './robinhood.mjs';
+import {loadAgentToken, loadBridgeToken, loadRelayToken, loadSerialPsk, isLoopbackHost} from './secrets.mjs';
 
 export const DEFAULT_HTTP_PORT = 8788;
 export const MAX_BODY_BYTES = 256 * 1024;
@@ -80,10 +81,27 @@ export function isAllowedOrigin(origin) {
   return false;
 }
 
-// DNS-rebinding guard: the Host header must name the loopback interface.
-export function isAllowedHost(host) {
+// DNS-rebinding guard: loopback binds require a loopback Host. Non-loopback binds
+// (Docker / Tailscale) accept the configured bind host or any non-empty Host when
+// binding 0.0.0.0 / :: — bearer auth is mandatory in that mode.
+export function isAllowedHost(host, options = {}) {
   if (typeof host !== 'string') return false;
-  return /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i.test(host.trim());
+  const raw = host.trim();
+  if (/^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i.test(raw)) return true;
+  const bindHost = options.bindHost;
+  if (!bindHost || isLoopbackHost(bindHost)) return false;
+  const hostname = raw.replace(/:\d{1,5}$/, '').replace(/^\[|\]$/g, '').toLowerCase();
+  if (!hostname || /\s/.test(hostname)) return false;
+  if (bindHost === '0.0.0.0' || bindHost === '::') return true;
+  const allowed = new Set([String(bindHost).toLowerCase(), ...((options.allowHosts ?? []).map(h => String(h).toLowerCase()))]);
+  return allowed.has(hostname);
+}
+
+export function bearerMatches(headerValue, token) {
+  if (typeof token !== 'string' || !token) return false;
+  const expected = Buffer.from('Bearer ' + token);
+  const supplied = Buffer.from(headerValue ?? '');
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
 
 function chainFromParam(v) {
@@ -239,12 +257,15 @@ export function createLocalBridge(options = {}) {
   function emit(event, data) { for (const fn of listeners) { try { fn(event, data); } catch {} } }
   function onEvent(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
-  function health(address) {
+  function health(address, extra = {}) {
+    const board = extra.board ?? ((address ?? wallet) ? 'ok' : 'unknown');
     return {ok: true, address: address ?? wallet, chainId: chain, chainIdHex: CHAIN_HEX[chain],
       supportedChains: BRIDGE_CHAINS.map(Number), autonomous, allowMainnetAutonomous, dryRun,
       transactionChains: SUPPORTED_CHAINS.map(Number),
       mainnetChains: MAINNET_CHAINS.map(Number),
       activeChainIsMainnet: isMainnetChain(chain),
+      board,
+      ...(extra.boardError ? {boardError: extra.boardError} : {}),
       chains: BRIDGE_CHAINS.map(c => ({chainId: Number(c), chainIdHex: CHAIN_HEX[c], name: NETWORKS[c].name,
         isMainnet: isMainnetChain(c), supportsTransactions: chainSupportsTransactions(c),
         nativeCurrency: NETWORKS[c].nativeCurrency?.symbol ?? 'ETH', explorer: NETWORKS[c].explorer ?? null})),
@@ -590,36 +611,55 @@ function readBody(req, limit) {
   });
 }
 
-/** HTTP wrapper around createLocalBridge. Binds strictly to 127.0.0.1. */
+/** HTTP wrapper around createLocalBridge. Default bind is 127.0.0.1; non-loopback requires a bearer token. */
 export function createHttpServer(bridge, options = {}) {
   const log = options.log ?? ((...a) => console.error(...a));
   const limit = options.maxBodyBytes ?? MAX_BODY_BYTES;
+  const bindHost = options.bindHost ?? '127.0.0.1';
+  const remoteBind = !isLoopbackHost(bindHost);
+  const allowHosts = options.allowHosts ?? [];
   // Autonomous sessions are private to one provisioned agent per process.
-  const token = options.agentToken;
-  if (bridge.autonomous && !/^[a-f0-9]{64}$/.test(token ?? ''))
+  const agentToken = options.agentToken;
+  const bridgeToken = options.bridgeToken;
+  if (bridge.autonomous && !/^[a-f0-9]{64}$/.test(agentToken ?? ''))
     throw Error('Autonomous bridge requires a separate 32-byte agent token');
-  const expected = bridge.autonomous ? Buffer.from('Bearer ' + token) : null;
+  if (remoteBind && !/^[a-f0-9]{64}$/.test(bridgeToken ?? '') && !(bridge.autonomous && /^[a-f0-9]{64}$/.test(agentToken ?? '')))
+    throw Error('Non-loopback bind requires PIXRO_BRIDGE_TOKEN (32-byte hex)');
+  // Bearer required for: autonomous (agent token), or non-loopback (bridge token; agent token when autonomous).
+  const requiredToken = bridge.autonomous ? agentToken : (remoteBind ? bridgeToken : null);
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin;
     const path = (req.url ?? '/').split('?')[0];
-    if (!isAllowedHost(req.headers.host)) return sendJson(res, 403, {error: 'Forbidden host'});
+    const isLiveness = req.method === 'GET' && (path === '/health' || path === '/');
+    if (!isAllowedHost(req.headers.host, {bindHost, allowHosts})) return sendJson(res, 403, {error: 'Forbidden host'});
     if (!isAllowedOrigin(origin)) { log('[bridge] refused Origin ' + String(origin).slice(0, 120) + ' for ' + req.method + ' ' + path); return sendJson(res, 403, {error: 'Forbidden origin'}); }
-    if (expected && !(req.method === 'GET' && (path === '/health' || path === '/'))) {
-      const supplied = Buffer.from(req.headers.authorization ?? '');
-      if (origin || supplied.length !== expected.length || !timingSafeEqual(supplied,expected))
-        return sendJson(res,401,{error:'Authenticated native agent required'});
+    const authed = requiredToken ? bearerMatches(req.headers.authorization, requiredToken) : true;
+    if (requiredToken && !isLiveness) {
+      // Autonomous mode rejects browser Origins even with a valid token.
+      if (bridge.autonomous && origin) return sendJson(res, 401, {error: 'Authenticated native agent required'});
+      if (!authed) return sendJson(res, 401, {error: remoteBind && !bridge.autonomous ? 'Bearer token required' : 'Authenticated native agent required'});
+    }
+    // Remote bind: full /health details require auth; unauthenticated /health is liveness only.
+    if (isLiveness && remoteBind && !authed) {
+      return sendJson(res, 200, {ok: true});
     }
     const corsOrigin = origin ? origin : null;
     if (req.method === 'OPTIONS') {
-      const headers = {'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '600'};
+      const headers = {'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type, authorization', 'access-control-max-age': '600'};
       if (corsOrigin) { headers['access-control-allow-origin'] = corsOrigin; headers['vary'] = 'Origin'; }
       if (req.headers['access-control-request-private-network'] === 'true') headers['access-control-allow-private-network'] = 'true';
       res.writeHead(204, headers); return res.end();
     }
     if (req.method === 'GET' && (path === '/health' || path === '/')) {
       let address = bridge.wallet;
-      try { address = await bridge.resolveWallet(); } catch {}
-      return sendJson(res, 200, bridge.health(address), corsOrigin);
+      let board = 'ok';
+      let boardError;
+      try { address = await bridge.resolveWallet(); }
+      catch (e) {
+        board = 'unavailable';
+        boardError = String(e?.message ?? e);
+      }
+      return sendJson(res, 200, bridge.health(address, {board, boardError}), corsOrigin);
     }
     if (req.method === 'GET' && path === '/robinhood/status') {
       try {
@@ -661,10 +701,11 @@ export function createHttpServer(bridge, options = {}) {
   return server;
 }
 
-export function listen(server, port = DEFAULT_HTTP_PORT) {
+export function listen(server, port = DEFAULT_HTTP_PORT, host = '127.0.0.1') {
+  const bindHost = host ?? '127.0.0.1';
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen({host: '127.0.0.1', port, exclusive: true}, () => { server.off('error', reject); resolve(server.address()); });
+    server.listen({host: bindHost, port, exclusive: true}, () => { server.off('error', reject); resolve(server.address()); });
   });
 }
 
@@ -676,8 +717,11 @@ export const HELP = [
   '',
   'Options:',
   '  --port <COMx>        Serial port of the T-Display (sets WALLET_SERIAL_PORT)',
-  '  --http-port <port>   Local HTTP port on 127.0.0.1 (alias --port-http; default 8788)',
+  '  --serial-url <url>   TCP serial relay URL (sets PIXRO_SERIAL_URL, e.g. tcp://100.x.x.x:28788)',
+  '  --http-port <port>   HTTP port (alias --port-http; default 8788)',
+  '  --bind <addr>        HTTP bind address (default 127.0.0.1; use 0.0.0.0 in Docker; non-loopback requires PIXRO_BRIDGE_TOKEN)',
   '  --address <0x...>    Wallet address (skips the serial status query at startup)',
+  '  --allow-offline      Stay up if the board/relay is unreachable; /health reports board unavailable',
   '  --chain <id>         Initial active chain: 11155111 (Ethereum Sepolia, default), 84532 (Base Sepolia), 97 (BNB Chain Testnet; signatures only),',
   '                       or mainnets 8453 (Base), 42161 (Arbitrum One), 56 (BNB Smart Chain), 137 (Polygon PoS), 4663 (Robinhood Chain, manual only)',
   '  --autonomous         Native clients only. Requires PIXRO_AGENT_TOKEN and a device grant',
@@ -694,8 +738,8 @@ export const HELP = [
   '  --rpc-robinhood <url> Robinhood Chain 4663 RPC (sets ROBINHOOD_RPC_URL)',
   '  --help               Show this help',
   '',
-  'Endpoints (127.0.0.1 only):',
-  '  GET  /health         { ok, address, chainId, chainIdHex, supportedChains, autonomous, dryRun, mode }',
+  'Endpoints:',
+  '  GET  /health         Liveness { ok } when unauthenticated on a non-loopback bind; otherwise full status including board',
   '  POST /rpc            JSON-RPC 2.0: eth_requestAccounts, eth_accounts, eth_chainId, net_version,',
   '                       wallet_switchEthereumChain, wallet_addEthereumChain, eth_sendTransaction,',
   '                       read-only methods proxied to the active chain RPC.',
@@ -703,13 +747,15 @@ export const HELP = [
   '',
   'Supported transactions: native_transfer, approve, aave_supply/withdraw/borrow/repay, uni_swap,',
   'uni_mint/increase/decrease/collect (allowlisted contracts only).',
-  'Serial access needs WALLET_SERIAL_PSK_HEX (never printed).'
+  'Serial access needs WALLET_SERIAL_PSK_HEX or WALLET_SERIAL_PSK_FILE (never printed).',
+  'TCP relay access needs PIXRO_SERIAL_URL and PIXRO_RELAY_TOKEN (distinct from the serial PSK).'
 ].join('\n');
 
 export function parseCliArgs(argv) {
   const {values} = parseArgs({args: argv, allowPositionals: false, strict: true, options: {
-    port: {type: 'string'}, 'http-port': {type: 'string'}, 'port-http': {type: 'string'}, address: {type: 'string'},
-    chain: {type: 'string', default: '11155111'},
+    port: {type: 'string'}, 'serial-url': {type: 'string'}, 'http-port': {type: 'string'}, 'port-http': {type: 'string'},
+    bind: {type: 'string'}, address: {type: 'string'}, 'allow-offline': {type: 'boolean', default: false},
+    chain: {type: 'string'},
     autonomous: {type: 'boolean', default: false}, 'allow-mainnet-autonomous': {type: 'boolean', default: false}, 'dry-run': {type: 'boolean', default: false},
     'no-clamp-deadline': {type: 'boolean', default: false}, 'rpc-eth': {type: 'string'}, 'rpc-base': {type: 'string'},
     'rpc-bsc-testnet': {type: 'string'}, 'rpc-base-mainnet': {type: 'string'}, 'rpc-arbitrum': {type: 'string'},
@@ -727,6 +773,7 @@ export async function runCli(argv = process.argv.slice(2), io = {}) {
   catch (e) { err('Error: ' + e.message + '\n\n' + HELP); return 1; }
   if (args.help) { out(HELP); return 0; }
   if (args.port) process.env.WALLET_SERIAL_PORT = args.port;
+  if (args['serial-url']) process.env.PIXRO_SERIAL_URL = args['serial-url'];
   if (args['rpc-eth']) process.env.ETH_SEPOLIA_RPC_URL = args['rpc-eth'];
   if (args['rpc-base']) process.env.BASE_SEPOLIA_RPC_URL = args['rpc-base'];
   if (args['rpc-bsc-testnet']) process.env.BSC_TESTNET_RPC_URL = args['rpc-bsc-testnet'];
@@ -735,33 +782,80 @@ export async function runCli(argv = process.argv.slice(2), io = {}) {
   if (args['rpc-bsc']) process.env.BSC_RPC_URL = args['rpc-bsc'];
   if (args['rpc-polygon']) process.env.POLYGON_RPC_URL = args['rpc-polygon'];
   if (args['rpc-robinhood']) process.env.ROBINHOOD_RPC_URL = args['rpc-robinhood'];
-  const httpPortRaw = args['http-port'] ?? args['port-http'] ?? String(DEFAULT_HTTP_PORT);
+  const httpPortRaw = args['http-port'] ?? args['port-http'] ?? process.env.PIXRO_HTTP_PORT ?? String(DEFAULT_HTTP_PORT);
   const httpPort = Number(httpPortRaw);
   if (!Number.isInteger(httpPort) || httpPort < 0 || httpPort > 65535) { err('Error: invalid --http-port ' + httpPortRaw); return 1; }
+  const bindHost = args.bind ?? process.env.PIXRO_BIND ?? '127.0.0.1';
+  const allowOffline = args['allow-offline'] === true || process.env.PIXRO_ALLOW_OFFLINE === '1' || process.env.PIXRO_ALLOW_OFFLINE === 'true';
   let chain;
-  try { chain = normalizeChainId(args.chain); } catch { chain = null; }
+  try { chain = normalizeChainId(args.chain ?? process.env.PIXRO_CHAIN ?? '11155111'); } catch { chain = null; }
   if (!chain || !BRIDGE_CHAINS.includes(chain)) { err('Error: --chain must be one of ' + BRIDGE_CHAINS.join(', ')); return 1; }
   if (args.address && !/^0x[0-9a-fA-F]{40}$/.test(args.address)) { err('Error: --address must be a 20-byte hex address'); return 1; }
-  if (!args.address && !process.env.WALLET_SERIAL_PORT) { err('Error: --port COMx (or WALLET_SERIAL_PORT) is required to read the wallet address, or pass --address 0x...'); return 1; }
+  if (!args.address && !process.env.WALLET_SERIAL_PORT && !process.env.PIXRO_SERIAL_URL) {
+    err('Error: --port COMx, --serial-url tcp://..., or --address 0x... is required');
+    return 1;
+  }
 
-  const agentToken = process.env.PIXRO_AGENT_TOKEN ?? process.env.BOTWALLET_AGENT_TOKEN;
-  if (args.autonomous && (!/^[a-f0-9]{64}$/.test(agentToken ?? '') ||
-      agentToken === process.env.WALLET_SERIAL_PSK_HEX?.toLowerCase())) {
+  // Load file-backed secrets into env for downstream modules without printing them.
+  try {
+    if (!process.env.WALLET_SERIAL_PSK_HEX && (process.env.WALLET_SERIAL_PORT || process.env.PIXRO_SERIAL_URL) && !args['dry-run']) {
+      process.env.WALLET_SERIAL_PSK_HEX = await loadSerialPsk();
+    }
+  } catch (e) {
+    if (!args.address || !allowOffline) { err('Error: ' + e.message); return 1; }
+    err('[bridge] warning: serial PSK not loaded (' + e.message + '); board calls will fail until it is available');
+  }
+  if (process.env.PIXRO_SERIAL_URL && !process.env.PIXRO_RELAY_TOKEN) {
+    try {
+      const relayToken = await loadRelayToken();
+      if (relayToken) process.env.PIXRO_RELAY_TOKEN = relayToken;
+    } catch (e) { err('Error: ' + e.message); return 1; }
+    if (!process.env.PIXRO_RELAY_TOKEN) { err('Error: PIXRO_RELAY_TOKEN is required with PIXRO_SERIAL_URL'); return 1; }
+  }
+
+  let agentToken = process.env.PIXRO_AGENT_TOKEN ?? process.env.BOTWALLET_AGENT_TOKEN;
+  try {
+    if (!agentToken) agentToken = await loadAgentToken();
+  } catch (e) { err('Error: ' + e.message); return 1; }
+  const pskLower = process.env.WALLET_SERIAL_PSK_HEX?.toLowerCase();
+  if (args.autonomous && (!/^[a-f0-9]{64}$/.test(agentToken ?? '') || agentToken === pskLower)) {
     err('Set PIXRO_AGENT_TOKEN to a separate random 32-byte lowercase hex token');
     return 1;
   }
+
+  let bridgeToken = process.env.PIXRO_BRIDGE_TOKEN;
+  try {
+    if (!bridgeToken) bridgeToken = await loadBridgeToken();
+  } catch (e) { err('Error: ' + e.message); return 1; }
+  if (!isLoopbackHost(bindHost)) {
+    const remoteToken = args.autonomous ? agentToken : bridgeToken;
+    if (!/^[a-f0-9]{64}$/.test(remoteToken ?? '') || remoteToken === pskLower) {
+      err(args.autonomous
+        ? 'Non-loopback bind with --autonomous requires PIXRO_AGENT_TOKEN'
+        : 'Non-loopback bind requires PIXRO_BRIDGE_TOKEN (32-byte lowercase hex, distinct from the serial PSK)');
+      return 1;
+    }
+    if (!args.autonomous) bridgeToken = remoteToken;
+  }
+
   const bridge = createLocalBridge({
     signerAddress: args.address, chainId: chain, autonomous: args.autonomous, allowMainnetAutonomous: args['allow-mainnet-autonomous'], dryRun: args['dry-run'],
     clampDeadlines: !args['no-clamp-deadline'], log: err
   });
-  let address;
+  let address = args.address ? getAddress(args.address) : null;
   try { address = await bridge.resolveWallet(); }
-  catch (e) { err('Error: could not read wallet address: ' + e.message); return 1; }
-  const server = createHttpServer(bridge, {log: err, agentToken});
-  try { await listen(server, httpPort); }
-  catch (e) { err('Error: cannot listen on 127.0.0.1:' + httpPort + ' - ' + e.message); return 1; }
-  const bound = server.address().port;
-  err('[bridge] Pixro bridge listening on http://127.0.0.1:' + bound + ' (POST /rpc, GET /health)');
+  catch (e) {
+    if (!allowOffline) { err('Error: could not read wallet address: ' + e.message); return 1; }
+    err('[bridge] warning: board unavailable at startup: ' + e.message);
+  }
+  let server;
+  try {
+    server = createHttpServer(bridge, {log: err, agentToken, bridgeToken, bindHost});
+  } catch (e) { err('Error: ' + e.message); return 1; }
+  try { await listen(server, httpPort, bindHost); }
+  catch (e) { err('Error: cannot listen on ' + bindHost + ':' + httpPort + ' - ' + e.message); return 1; }
+  const bound = server.address();
+  err('[bridge] Pixro bridge listening on http://' + bound.address + ':' + bound.port + ' (POST /rpc, GET /health)' + (isLoopbackHost(bindHost) ? '' : ' [bearer auth required]'));
   if (chain === '4663') {
     const rhRpc = process.env.ROBINHOOD_RPC_URL || NETWORKS['4663'].defaultRpc;
     try {
@@ -773,7 +867,7 @@ export async function runCli(argv = process.argv.slice(2), io = {}) {
       err('[bridge] warning: could not verify Robinhood Chain RPC chainId on startup: ' + e.message);
     }
   }
-  err('[bridge] wallet ' + address + ' | active chain ' + chain + ' (' + NETWORKS[chain].name + ') | mode: ' + (args['dry-run'] ? 'DRY-RUN' : args.autonomous ? 'autonomous requested' : 'physical T-Display button confirmation'));
+  err('[bridge] wallet ' + (address ?? '(unknown — board offline)') + ' | active chain ' + chain + ' (' + NETWORKS[chain].name + ') | mode: ' + (args['dry-run'] ? 'DRY-RUN' : args.autonomous ? 'autonomous requested' : 'physical T-Display button confirmation'));
   for (const c of SUPPORTED_CHAINS) { const env = NETWORKS[c].rpc; if (!process.env[env]) err('[bridge] warning: ' + env + ' is not set; RPC reads/signing on ' + NETWORKS[c].name + ' will fail'); }
   const stop = () => { err('[bridge] stopping'); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1000).unref(); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);

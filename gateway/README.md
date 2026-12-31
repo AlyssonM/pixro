@@ -53,6 +53,8 @@ For `uni_mint`, provide sorted `token` and `token_out`, `fee`, `tick_lower`, `ti
 
 Each request opens a new mutually authenticated session. The wire format uses newline-delimited ASCII `H1 hostNonceHex`, `D1 deviceNonceHex macHex`, `H2 macHex`, and `E1 sequence ciphertextAndTagHex`. HMAC-SHA256 authenticates role-specific transcripts. HKDF-SHA256 derives separate directional AES-256-GCM keys from the paired secret and both nonces. Sequence numbers are authenticated and start at zero. See `serial.mjs` for exact encoding. The PSK authenticates access to the device, and is separate from the wallet seed.
 
+For a Raspberry Pi / Docker gateway with the board still on a Windows PC, set `PIXRO_SERIAL_URL=tcp://<pc-tailscale-ip>:28788` and run `tools/start-serial-relay.ps1` on the PC. Relay auth uses `PIXRO_RELAY_TOKEN` (distinct from the serial PSK). On Linux, load the PSK from `WALLET_SERIAL_PSK_FILE` or `/run/secrets/wallet_serial_psk` instead of baking it into the image. See [deploy/rpi/README.md](../deploy/rpi/README.md).
+
 ## Configurable autonomous arm
 
 `node gateway/owner.mjs arm` with no extra arguments keeps the previous default: Base Sepolia, `aave_approve`, `aave_supply` and `aave_withdraw`, 24 hours, 20 signatures, 1 USDC per operation, 5 USDC total, and 0.005 ETH of execution gas.

@@ -12,6 +12,7 @@
 //    privileged methods from unapproved origins are rejected with 4100 and
 //    never reach the bridge.
 const DEFAULT_PORT = 8788;
+const DEFAULT_HOST = "127.0.0.1";
 const POLL_MS = 4000;
 const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000;
 const ORIGINS_KEY = "allowedOrigins";
@@ -29,7 +30,7 @@ const PUBLIC_READ_METHODS = new Set([
 const CONNECT_METHODS = new Set(["eth_requestAccounts", "wallet_requestPermissions"]);
 const MAINNET_HEXES = new Set(["0x2105", "0xa4b1", "0x38", "0x89", "0x1237"]);
 const EXTENSION_ONLY_TYPES = new Set([
-  "GET_HEALTH", "SWITCH_CHAIN", "SET_PORT", "GET_ORIGINS", "REVOKE_ORIGIN", "REVOKE_ALL_ORIGINS",
+  "GET_HEALTH", "SWITCH_CHAIN", "SET_PORT", "SET_BRIDGE", "GET_ORIGINS", "REVOKE_ORIGIN", "REVOKE_ALL_ORIGINS",
   "GET_PENDING_APPROVAL", "RESOLVE_APPROVAL"
 ]);
 
@@ -133,33 +134,64 @@ async function getPort() {
   } catch { return DEFAULT_PORT; }
 }
 
-async function bridgeFetch(path, init = {}, timeoutMs = 15000) {
+async function getHost() {
+  try {
+    const { bridgeHost } = await chrome.storage.local.get("bridgeHost");
+    if (typeof bridgeHost === "string" && bridgeHost.trim()) return bridgeHost.trim();
+  } catch {}
+  return DEFAULT_HOST;
+}
+
+async function getBridgeToken() {
+  try {
+    const { bridgeToken } = await chrome.storage.local.get("bridgeToken");
+    return typeof bridgeToken === "string" && bridgeToken ? bridgeToken : "";
+  } catch { return ""; }
+}
+
+async function bridgeBase() {
+  const host = await getHost();
   const port = await getPort();
+  return { host, port, base: "http://" + host + ":" + port };
+}
+
+async function bridgeFetch(path, init = {}, timeoutMs = 15000) {
+  const { host, port, base } = await bridgeBase();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch("http://127.0.0.1:" + port + path, { ...init, signal: ctrl.signal, cache: "no-store" });
+    const headers = { ...(init.headers || {}) };
+    const token = await getBridgeToken();
+    // Localhost stays backward compatible (no token). Remote bridges require a bearer token.
+    if (token && !headers.authorization && !headers.Authorization) headers.authorization = "Bearer " + token;
+    const res = await fetch(base + path, { ...init, headers, signal: ctrl.signal, cache: "no-store" });
     const text = await res.text();
     let body = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = null; }
-    return { ok: res.ok, status: res.status, body, port };
+    return { ok: res.ok, status: res.status, body, port, host };
   } finally { clearTimeout(timer); }
 }
 
-function offlineError(port, e) {
+function offlineError(host, port, e) {
   const why = e && e.name === "AbortError" ? "timed out" : (e && e.message) || "no response";
-  return { code: 4900, message: "Pixro bridge unavailable at http://127.0.0.1:" + port + " (" + why + "). Start the bridge on your USB port." };
+  return { code: 4900, message: "Pixro bridge unavailable at http://" + host + ":" + port + " (" + why + "). Start the bridge or check host/token." };
 }
 
 async function getHealth() {
-  const port = await getPort();
+  const { host, port } = await bridgeBase();
   try {
+    const token = await getBridgeToken();
+    // Prefer the authenticated full health when a token is configured; fall back to liveness.
     const r = await bridgeFetch("/health", { method: "GET" }, 4000);
-    if (!r.ok || !r.body || r.body.ok !== true) return { online: false, port, error: "HTTP " + r.status };
+    if (!r.ok || !r.body || r.body.ok !== true) return { online: false, host, port, error: "HTTP " + r.status };
+    // Unauthenticated remote liveness is {ok:true} only — treat as online but incomplete unless token set.
+    if (r.body.address === undefined && !token && host !== DEFAULT_HOST && host !== "localhost") {
+      return { online: true, host, port, health: r.body, limited: true };
+    }
     if (r.body.chainIdHex) lastChainHex = r.body.chainIdHex;
-    return { online: true, port, health: r.body };
+    return { online: true, host, port, health: r.body };
   } catch (e) {
-    return { online: false, port, error: offlineError(port, e).message };
+    return { online: false, host, port, error: offlineError(host, port, e).message };
   }
 }
 
@@ -169,14 +201,15 @@ function healthIsMainnet(h) {
 }
 
 async function rpcRequest(payload) {
-  const port = await getPort();
+  const { host, port } = await bridgeBase();
   let r;
   try {
     // Signing may wait for T-Display review + button confirmation on the device: allow up to 4 minutes.
     r = await bridgeFetch("/rpc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) }, 240000);
   } catch (e) {
-    return { jsonrpc: "2.0", id: payload && payload.id !== undefined ? payload.id : null, error: offlineError(port, e) };
+    return { jsonrpc: "2.0", id: payload && payload.id !== undefined ? payload.id : null, error: offlineError(host, port, e) };
   }
+  if (r.status === 401) return { jsonrpc: "2.0", id: payload?.id ?? null, error: { code: 4100, message: "Bridge requires a bearer token (set it in the extension popup)" } };
   if (r.status === 403) return { jsonrpc: "2.0", id: payload?.id ?? null, error: { code: 4100, message: "Bridge rejected the extension origin (HTTP 403)" } };
   if (!r.body) return { jsonrpc: "2.0", id: payload?.id ?? null, error: { code: -32603, message: "Invalid bridge response (HTTP " + r.status + ")" } };
   return r.body;
@@ -441,6 +474,36 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           const p = Number(msg.port);
           if (!Number.isInteger(p) || p < 1 || p > 65535) return { ok: false, error: "Invalid port" };
           await chrome.storage.local.set({ bridgePort: p });
+          lastChainHex = null;
+          return getHealth();
+        }
+        case "SET_BRIDGE": {
+          const patch = {};
+          if (msg.port !== undefined) {
+            const p = Number(msg.port);
+            if (!Number.isInteger(p) || p < 1 || p > 65535) return { ok: false, error: "Invalid port" };
+            patch.bridgePort = p;
+          }
+          if (msg.host !== undefined) {
+            const h = String(msg.host || "").trim();
+            if (!h || /\s/.test(h)) return { ok: false, error: "Invalid host" };
+            patch.bridgeHost = h;
+          }
+          if (msg.token !== undefined) {
+            patch.bridgeToken = String(msg.token || "");
+          }
+          const host = patch.bridgeHost !== undefined ? patch.bridgeHost : await getHost();
+          const port = patch.bridgePort !== undefined ? patch.bridgePort : await getPort();
+          if (host !== DEFAULT_HOST && host !== "localhost") {
+            try {
+              const origin = "http://" + host + (port ? ":" + port : "") + "/";
+              const ok = await chrome.permissions.request({ origins: [origin, "http://" + host + "/*"] });
+              if (!ok) return { ok: false, error: "Host permission denied for " + host };
+            } catch (e) {
+              return { ok: false, error: "Could not request host permission: " + (e && e.message || e) };
+            }
+          }
+          if (Object.keys(patch).length) await chrome.storage.local.set(patch);
           lastChainHex = null;
           return getHealth();
         }
