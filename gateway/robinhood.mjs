@@ -16,9 +16,10 @@ export const ROBINHOOD_EXPECTED_IMPL = addr('0xb35490d6f9163de4f80d88dc75c3516eb
 export const EIP1967_IMPL_SLOT = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc';
 export const EIP1967_BEACON_SLOT = '0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50';
 
-export const ROBINHOOD_STOCK_SYMBOLS = Object.freeze(['NVDA', 'SPY', 'TSLA', 'AAPL']);
+export const ROBINHOOD_STOCK_SYMBOLS = Object.freeze(['NVDA', 'SPY', 'TSLA', 'AAPL', 'USO']);
+export const ROBINHOOD_24_7_SYMBOLS = Object.freeze(['USO']);
 export const ROBINHOOD_TOKEN_DECIMALS = Object.freeze({
-  NVDA: 18, SPY: 18, TSLA: 18, AAPL: 18, USDG: 6, WETH: 18
+  NVDA: 18, SPY: 18, TSLA: 18, AAPL: 18, USO: 18, USDG: 6, WETH: 18
 });
 
 export const ROBINHOOD_POOLS = Object.freeze([
@@ -27,6 +28,7 @@ export const ROBINHOOD_POOLS = Object.freeze([
   {pair: ['AAPL', 'USDG'], fee: 500,  pool: addr('0xAae0d815EE56e4092a5E5C2911E676Fea50B2d6D')},
   {pair: ['SPY',  'USDG'], fee: 500,  pool: addr('0xa7bb1ac63bbab0c44316e6c8c455213441689167')},
   {pair: ['SPY',  'WETH'], fee: 500,  pool: addr('0xDDCBBa3666f578E3F09516f21Ff85BFee859AB5e')},
+  {pair: ['USO',  'USDG'], fee: 3000, pool: addr('0x02175608f1b5e6b5ed221ccfdc7be197d111d915')},
 ]);
 
 export const ROBINHOOD_ORACLES = Object.freeze({
@@ -187,7 +189,7 @@ export async function getRobinhoodStatus(wallet, providerArg) {
           ethCall(p, tokenAddr, RH_ABI.stock, 'effectiveAt'),
           ethCall(p, tokenAddr, RH_ABI.stock, 'paused'),
           ethCall(p, tokenAddr, RH_ABI.stock, 'oraclePaused'),
-          readOraclePrice(p, sym, nowSec),
+          ROBINHOOD_ORACLES[sym] ? readOraclePrice(p, sym, nowSec) : Promise.resolve(null),
         ]);
         item.uiMultiplier = formatUnits(mult, 18);
         item.newUIMultiplier = formatUnits(newMult, 18);
@@ -200,8 +202,25 @@ export async function getRobinhoodStatus(wallet, providerArg) {
         if (bal !== null) {
           const uiBal = (bal * mult) / 1000000000000000000n;
           item.shareEquivalent = formatUnits(uiBal, 18);
-          item.valueUsd = Number(formatUnits(bal, dec)) * oracle.priceUsd;
-          totalUsd += item.valueUsd;
+          if (oracle) {
+            item.valueUsd = Number(formatUnits(bal, dec)) * oracle.priceUsd;
+            totalUsd += item.valueUsd;
+          } else if (bal > 0n) {
+            const usdgPool = ROBINHOOD_POOLS.find(x => (x.pair[0] === sym && x.pair[1] === 'USDG') || (x.pair[1] === sym && x.pair[0] === 'USDG'));
+            if (usdgPool) {
+              try {
+                const [qOut] = await ethCall(p, n.quoter, RH_ABI.quoterV2, 'quoteExactInputSingle', [{
+                  tokenIn: tokenAddr, tokenOut: n.tokens.USDG, amountIn: bal, fee: usdgPool.fee, sqrtPriceLimitX96: 0n,
+                }]);
+                item.valueUsd = Number(formatUnits(qOut, 6)) * usdgOracle.priceUsd;
+                totalUsd += item.valueUsd;
+              } catch {
+                item.valueUsd = 0;
+              }
+            }
+          } else {
+            item.valueUsd = 0;
+          }
         }
       } else {
         const px = sym === 'USDG' ? usdgOracle.priceUsd : ethOracle.priceUsd;
@@ -259,7 +278,8 @@ export async function validateRobinhoodSwap(opts) {
 
   const isBuyStock = ROBINHOOD_STOCK_SYMBOLS.includes(tokenOut);
   const stockSym = isBuyStock ? tokenOut : (ROBINHOOD_STOCK_SYMBOLS.includes(tokenIn) ? tokenIn : null);
-  if (isBuyStock && limits.usMarketHoursOnlyForBuys && !isUsMarketOpen(nowDate ?? new Date(nowSec * 1000))) {
+  const is247 = ROBINHOOD_24_7_SYMBOLS.includes(tokenIn) || ROBINHOOD_24_7_SYMBOLS.includes(tokenOut);
+  if (isBuyStock && !is247 && limits.usMarketHoursOnlyForBuys && !isUsMarketOpen(nowDate ?? new Date(nowSec * 1000))) {
     throw new Error('Robinhood Chain stock buys are restricted to US market hours (Mon-Fri 09:30-16:00 ET)');
   }
 
@@ -303,24 +323,46 @@ export async function validateRobinhoodSwap(opts) {
   // Oracle price and deviation check
   const inOracleSym = tokenIn === 'WETH' ? 'ETH' : tokenIn;
   const outOracleSym = tokenOut === 'WETH' ? 'ETH' : tokenOut;
-  const [inOracle, outOracle] = await Promise.all([
-    readOraclePrice(provider, inOracleSym, nowSec),
-    readOraclePrice(provider, outOracleSym, nowSec),
-  ]);
-  if (inOracle.ageSec > limits.maxOracleAgeSec) throw new Error('Oracle ' + inOracleSym + ' is stale (' + inOracle.ageSec + 's)');
-  if (outOracle.ageSec > limits.maxOracleAgeSec) throw new Error('Oracle ' + outOracleSym + ' is stale (' + outOracle.ageSec + 's)');
-  if (inOracle.priceUsd <= 0 || outOracle.priceUsd <= 0) throw new Error('Invalid oracle price');
-
   const inHuman = Number(formatUnits(inAmt, ROBINHOOD_TOKEN_DECIMALS[tokenIn]));
   const quoteOutHuman = Number(formatUnits(quotedOut, ROBINHOOD_TOKEN_DECIMALS[tokenOut]));
-  const swapUsd = inHuman * inOracle.priceUsd;
-  if (swapUsd > limits.maxSwapUsd + 1e-6) {
-    throw new Error('Swap value $' + swapUsd.toFixed(2) + ' exceeds limit $' + limits.maxSwapUsd);
-  }
-  const quoteValueOutUsd = quoteOutHuman * outOracle.priceUsd;
-  const devBps = Math.abs(quoteValueOutUsd - swapUsd) / swapUsd * 10000;
-  if (devBps > limits.maxOracleDeviationBps) {
-    throw new Error('Swap price deviates ' + (devBps / 100).toFixed(2) + '% from Chainlink oracle (max ' + (limits.maxOracleDeviationBps / 100).toFixed(2) + '%)');
+  let inOracle = null;
+  let outOracle = null;
+  let swapUsd;
+  let devBps = 0;
+  if (is247) {
+    if (ROBINHOOD_ORACLES[inOracleSym] && !ROBINHOOD_24_7_SYMBOLS.includes(tokenIn)) {
+      inOracle = await readOraclePrice(provider, inOracleSym, nowSec);
+      if (inOracle.ageSec > limits.maxOracleAgeSec) throw new Error('Oracle ' + inOracleSym + ' is stale (' + inOracle.ageSec + 's)');
+      if (inOracle.priceUsd <= 0) throw new Error('Invalid oracle price');
+      swapUsd = inHuman * inOracle.priceUsd;
+    } else if (ROBINHOOD_ORACLES[outOracleSym] && !ROBINHOOD_24_7_SYMBOLS.includes(tokenOut)) {
+      outOracle = await readOraclePrice(provider, outOracleSym, nowSec);
+      if (outOracle.ageSec > limits.maxOracleAgeSec) throw new Error('Oracle ' + outOracleSym + ' is stale (' + outOracle.ageSec + 's)');
+      if (outOracle.priceUsd <= 0) throw new Error('Invalid oracle price');
+      swapUsd = quoteOutHuman * outOracle.priceUsd;
+    } else {
+      throw new Error('No 24/7 reference oracle available for ' + tokenIn + '/' + tokenOut);
+    }
+    if (swapUsd > limits.maxSwapUsd + 1e-6) {
+      throw new Error('Swap value $' + swapUsd.toFixed(2) + ' exceeds limit $' + limits.maxSwapUsd);
+    }
+  } else {
+    [inOracle, outOracle] = await Promise.all([
+      readOraclePrice(provider, inOracleSym, nowSec),
+      readOraclePrice(provider, outOracleSym, nowSec),
+    ]);
+    if (inOracle.ageSec > limits.maxOracleAgeSec) throw new Error('Oracle ' + inOracleSym + ' is stale (' + inOracle.ageSec + 's)');
+    if (outOracle.ageSec > limits.maxOracleAgeSec) throw new Error('Oracle ' + outOracleSym + ' is stale (' + outOracle.ageSec + 's)');
+    if (inOracle.priceUsd <= 0 || outOracle.priceUsd <= 0) throw new Error('Invalid oracle price');
+    swapUsd = inHuman * inOracle.priceUsd;
+    if (swapUsd > limits.maxSwapUsd + 1e-6) {
+      throw new Error('Swap value $' + swapUsd.toFixed(2) + ' exceeds limit $' + limits.maxSwapUsd);
+    }
+    const quoteValueOutUsd = quoteOutHuman * outOracle.priceUsd;
+    devBps = Math.abs(quoteValueOutUsd - swapUsd) / swapUsd * 10000;
+    if (devBps > limits.maxOracleDeviationBps) {
+      throw new Error('Swap price deviates ' + (devBps / 100).toFixed(2) + '% from Chainlink oracle (max ' + (limits.maxOracleDeviationBps / 100).toFixed(2) + '%)');
+    }
   }
 
   // Check total holdings on Robinhood Chain if buying/increasing exposure

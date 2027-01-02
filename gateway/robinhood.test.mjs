@@ -116,6 +116,7 @@ test('Chain 4663 allowlisted in NETWORKS, SUPPORTED_CHAINS, CHAIN_HEX, MAINNET_C
   assert.equal(RH.tokens.SPY,  getAddress('0x117cc2133c37B721F49dE2A7a74833232B3B4C0C'));
   assert.equal(RH.tokens.TSLA, getAddress('0x322F0929c4625eD5bAd873c95208D54E1c003b2d'));
   assert.equal(RH.tokens.AAPL, getAddress('0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9'));
+  assert.equal(RH.tokens.USO,  getAddress('0xa30FA36Db767ad9eD3f7a60fC79526fB4d56D344'));
   assert.equal(RH.tokens.USDG, getAddress('0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168'));
   assert.equal(RH.tokens.WETH, getAddress('0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73'));
 });
@@ -330,4 +331,42 @@ test('Bridge HTTP endpoints /robinhood/status and /robinhood/build-swap work on 
   } finally {
     server.close();
   }
+});
+
+test('USO allowlist, 24/7 off-hours swaps without oracle deviation block, while keeping caps & slippage', async () => {
+  assert.ok(findAllowlistedRobinhoodPool('USDG', 'USO', 3000));
+  assert.equal(findAllowlistedRobinhoodPool('USDG', 'USO', 500), null);
+  const data = encodeRhSwap({tokenIn: RH.tokens.USDG, tokenOut: RH.tokens.USO, fee: 3000, amountIn: 4990000n, minOut: 32600000000000000n});
+  const decoded = decodeTransaction({to: RH.router, data, value: '0x0'}, '4663', {wallet: WALLET, blockTime: NOW});
+  assert.equal(decoded.plan.op, 'uni_swap');
+  assert.equal(decoded.plan.token, 'USDG');
+  assert.equal(decoded.plan.token_out, 'USO');
+  assert.equal(decoded.plan.fee, 3000);
+  const usoProv = makeMockProvider({quotedOut: 32800000000000000n});
+  const built = await buildRobinhoodSwapTx({
+    provider: usoProv, wallet: WALLET, tokenIn: 'USDG', tokenOut: 'USO',
+    amountIn: 4990000n, slippageBps: 50, deadlineSec: 240, nowDate: MARKET_CLOSED_DATE
+  });
+  assert.equal(built.fee, 3000);
+  assert.equal(built.plan.token_out, 'USO');
+  assert.equal(built.validation.oracleDeviationBps, 0);
+  const sellProv = makeMockProvider({quotedOut: 4900000n});
+  const sellVal = await validateRobinhoodSwap({
+    provider: sellProv, wallet: WALLET, tokenIn: 'USO', tokenOut: 'USDG', fee: 3000,
+    amountIn: 32800000000000000n, amountOutMinimum: 4880000n, deadline: NOW + 180, blockTime: NOW, nowDate: MARKET_CLOSED_DATE
+  });
+  assert.ok(sellVal.swapUsd <= 5);
+  await assert.rejects(() => validateRobinhoodSwap({
+    provider: usoProv, wallet: WALLET, tokenIn: 'USDG', tokenOut: 'USO', fee: 3000,
+    amountIn: 4990000n, amountOutMinimum: 31000000000000000n, deadline: NOW + 180, blockTime: NOW, nowDate: MARKET_CLOSED_DATE
+  }), /slippage/i);
+  await assert.rejects(() => validateRobinhoodSwap({
+    provider: usoProv, wallet: WALLET, tokenIn: 'USDG', tokenOut: 'USO', fee: 3000,
+    amountIn: 6000000n, amountOutMinimum: 39000000000000000n, deadline: NOW + 180, blockTime: NOW, nowDate: MARKET_CLOSED_DATE
+  }), /exceeds limit/i);
+  const pausedProv = makeMockProvider({quotedOut: 32800000000000000n, paused: true});
+  await assert.rejects(() => validateRobinhoodSwap({
+    provider: pausedProv, wallet: WALLET, tokenIn: 'USDG', tokenOut: 'USO', fee: 3000,
+    amountIn: 4990000n, amountOutMinimum: 32700000000000000n, deadline: NOW + 180, blockTime: NOW, nowDate: MARKET_CLOSED_DATE
+  }), /paused/i);
 });
