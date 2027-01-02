@@ -50,6 +50,7 @@ export const NETWORKS = {
     },
     factory: address('0x1f7d7550b1b028f7571e69a784071f0205fd2efa'),
     router: address('0xcaf681a66d020601342297493863e78c959e5cb2'),
+    manager: address('0x73991a25c818bf1f1128deaab1492d45638de0d3'),
     quoter: address('0x33e885ed0ec9bf04ecfb19341582aadcb4c8a9e7'),
     acrossSpokePool: address('0xD29C85F15DF544bA632C9E25829fd29d767d7978')
   },
@@ -81,7 +82,7 @@ export const ABI = {
   erc20: new Interface(['function transfer(address,uint256) returns (bool)', 'function approve(address,uint256) returns (bool)', 'function balanceOf(address) view returns (uint256)', 'function allowance(address,address) view returns (uint256)', 'function decimals() view returns (uint8)']),
   aave: new Interface(['function supply(address,uint256,address,uint16)', 'function withdraw(address,uint256,address) returns (uint256)', 'function borrow(address,uint256,uint256,uint16,address)', 'function repay(address,uint256,uint256,address) returns (uint256)', 'function getUserAccountData(address) view returns (uint256,uint256,uint256,uint256,uint256,uint256)']),
   router: new Interface(['function exactInputSingle((address tokenIn,address tokenOut,uint24 fee,address recipient,uint256 amountIn,uint256 amountOutMinimum,uint160 sqrtPriceLimitX96)) payable returns (uint256)', 'function multicall(uint256,bytes[]) payable returns (bytes[])']),
-  manager: new Interface(['function mint((address token0,address token1,uint24 fee,int24 tickLower,int24 tickUpper,uint256 amount0Desired,uint256 amount1Desired,uint256 amount0Min,uint256 amount1Min,address recipient,uint256 deadline)) payable returns (uint256,uint128,uint256,uint256)', 'function increaseLiquidity((uint256 tokenId,uint256 amount0Desired,uint256 amount1Desired,uint256 amount0Min,uint256 amount1Min,uint256 deadline)) payable returns (uint128,uint256,uint256)', 'function decreaseLiquidity((uint256 tokenId,uint128 liquidity,uint256 amount0Min,uint256 amount1Min,uint256 deadline)) payable returns (uint256,uint256)', 'function collect((uint256 tokenId,address recipient,uint128 amount0Max,uint128 amount1Max)) payable returns (uint256,uint256)', 'function positions(uint256) view returns (uint96,address,address,address,uint24,int24,int24,uint128,uint256,uint256,uint128,uint128)', 'function ownerOf(uint256) view returns (address)']),
+  manager: new Interface(['function mint((address token0,address token1,uint24 fee,int24 tickLower,int24 tickUpper,uint256 amount0Desired,uint256 amount1Desired,uint256 amount0Min,uint256 amount1Min,address recipient,uint256 deadline)) payable returns (uint256,uint128,uint256,uint256)', 'function increaseLiquidity((uint256 tokenId,uint256 amount0Desired,uint256 amount1Desired,uint256 amount0Min,uint256 amount1Min,uint256 deadline)) payable returns (uint128,uint256,uint256)', 'function decreaseLiquidity((uint256 tokenId,uint128 liquidity,uint256 amount0Min,uint256 amount1Min,uint256 deadline)) payable returns (uint256,uint256)', 'function collect((uint256 tokenId,address recipient,uint128 amount0Max,uint128 amount1Max)) payable returns (uint256,uint256)', 'function positions(uint256) view returns (uint96,address,address,address,uint24,int24,int24,uint128,uint256,uint256,uint128,uint128)', 'function burn(uint256) payable', 'function ownerOf(uint256) view returns (address)']),
   factory: new Interface(['function getPool(address,address,uint24) view returns (address)']),
   pool: new Interface(['function slot0() view returns (uint160,int24,uint16,uint16,uint16,uint8,bool)', 'function liquidity() view returns (uint128)', 'function tickSpacing() view returns (int24)']),
   quoter: new Interface(['function quoteExactInputSingle((address tokenIn,address tokenOut,uint256 amountIn,uint24 fee,uint160 sqrtPriceLimitX96)) returns (uint256,uint160,uint32,uint256)']),
@@ -89,7 +90,7 @@ export const ABI = {
   across: new Interface(['function deposit(bytes32 depositor,bytes32 recipient,bytes32 inputToken,bytes32 outputToken,uint256 inputAmount,uint256 outputAmount,uint256 destinationChainId,bytes32 exclusiveRelayer,uint32 quoteTimestamp,uint32 fillDeadline,uint32 exclusivityParameter,bytes message) payable']),
   acrossPeriphery: new Interface(['function depositNative(address spokePool,address depositor,bytes32 recipient,address inputToken,uint256 inputAmount,bytes32 outputToken,uint256 outputAmount,uint256 destinationChainId,bytes32 exclusiveRelayer,uint32 quoteTimestamp,uint32 fillDeadline,uint32 exclusivityParameter,bytes message) payable'])
 };
-const ops = new Set(['native_transfer','erc20_transfer','approve','aave_supply','aave_withdraw','uni_swap','uni_mint','uni_increase','uni_decrease','uni_collect','aave_borrow','aave_repay','weth_wrap','weth_unwrap','across_deposit','across_deposit_native']);
+const ops = new Set(['native_transfer','erc20_transfer','approve','aave_supply','aave_withdraw','uni_swap','uni_mint','uni_increase','uni_decrease','uni_collect','aave_borrow','aave_repay','weth_wrap','weth_unwrap','across_deposit','across_deposit_native','uni_burn']);
 const fields = new Set(['op','chain_id','token','token_out','recipient','amount','amount2','min_amount','min_amount2','position_id','liquidity','deadline','dest_chain_id','quote_timestamp','fee','tick_lower','tick_upper','autonomous']);
 const UINT64 = (1n << 64n) - 1n;
 const MAX_USD_18 = 10000000000000000000n;
@@ -201,6 +202,10 @@ export function buildRequest(plan, wallet, txFields) {
       const a = setToken('token'), b = setToken('token_out'); if (BigInt(a) >= BigInt(b)) throw new Error('Position tokens must be sorted');
       fee(); deadline();
       data = enc(ABI.manager,'collect',[[setUint('position_id'),wallet,(1n<<128n)-1n,(1n<<128n)-1n]]);
+    } else if (op === 'uni_burn') {
+      const a = setToken('token'), b = setToken('token_out'); if (BigInt(a) >= BigInt(b)) throw new Error('Position tokens must be sorted');
+      fee(); deadline();
+      data = enc(ABI.manager,'burn',[setUint('position_id')]);
     }
   }
   if (op === 'across_deposit' || op === 'across_deposit_native') {

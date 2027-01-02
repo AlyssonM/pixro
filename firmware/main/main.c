@@ -70,7 +70,7 @@ static bool read_i32(const cJSON *obj,const char *key,int32_t *out) {
 }
 static const char *ops[]={"native_transfer","erc20_transfer","approve","aave_supply","aave_withdraw",
     "uni_swap","uni_mint","uni_increase","uni_decrease","uni_collect","aave_borrow","aave_repay",
-    "weth_wrap","weth_unwrap","across_deposit","across_deposit_native"};
+    "weth_wrap","weth_unwrap","across_deposit","across_deposit_native","uni_burn"};
 static bool parse_tx(const cJSON *j,ap_request_t *r) {
     const char *op=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j,"op"));
     int found=-1;
@@ -159,7 +159,7 @@ static void transact(const cJSON *j) {
         else if(r.op==AP_WETH_WRAP || r.op==AP_WETH_UNWRAP || (r.chain_id==11155111 && !memcmp(r.token,weth,20))) asset="WETH";
         else if(r.chain_id==56 && !memcmp(r.token,bsc_usdt,20)) asset="USDT";
         bool allowed=r.op==AP_AAVE_SUPPLY||r.op==AP_AAVE_WITHDRAW||r.op==AP_APPROVE||r.op==AP_AAVE_REPAY||
-            r.op==AP_UNI_SWAP||r.op==AP_UNI_MINT||r.op==AP_UNI_INCREASE||r.op==AP_UNI_DECREASE||r.op==AP_UNI_COLLECT||
+            r.op==AP_UNI_SWAP||r.op==AP_UNI_MINT||r.op==AP_UNI_INCREASE||r.op==AP_UNI_DECREASE||r.op==AP_UNI_COLLECT||r.op==AP_UNI_BURN||
             r.op==AP_WETH_WRAP||r.op==AP_WETH_UNWRAP;
         if(r.op==AP_AAVE_BORROW || r.op==AP_ACROSS_DEPOSIT || r.op==AP_ACROSS_DEPOSIT_NATIVE || r.chain_id==4663 || !allowed) {
             send_error("autonomy_rejected"); return;

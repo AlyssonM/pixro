@@ -70,13 +70,17 @@ async function call(p, target, abi, fn, args = []) {
   return abi.decodeFunctionResult(fn, result);
 }
 export async function checkPosition(p, plan, wallet) {
-  if (!['uni_increase','uni_decrease','uni_collect'].includes(plan.op)) return;
+  if (!['uni_increase','uni_decrease','uni_collect','uni_burn'].includes(plan.op)) return;
   const n = NETWORKS[plan.chain_id], id = BigInt(plan.position_id);
   const [owner] = await call(p, n.manager, ABI.manager, 'ownerOf', [id]);
   const pos = await call(p, n.manager, ABI.manager, 'positions', [id]);
-  const pair = [n.tokens.USDC.toLowerCase(), n.tokens.WETH.toLowerCase()].sort();
+  const t0 = n.tokens[plan.token], t1 = n.tokens[plan.token_out];
+  if (!t0 || !t1) throw new Error('Position token is outside policy');
+  const pair = [t0.toLowerCase(), t1.toLowerCase()].sort();
   if (owner.toLowerCase() !== wallet.toLowerCase() || pos[2].toLowerCase() !== pair[0] || pos[3].toLowerCase() !== pair[1] || Number(pos[4]) !== plan.fee)
     throw new Error('Position owner or token pair is outside policy');
+  if (plan.op === 'uni_burn' && (pos[7] !== 0n || pos[10] !== 0n || pos[11] !== 0n))
+    throw new Error('Position must have zero liquidity and zero uncollected fees before burn');
 }
 export function gasLimitFor(op, estimate) {
   if (op === 'native_transfer') {

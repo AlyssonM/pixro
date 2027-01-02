@@ -4,6 +4,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 typedef struct {
     char text[24][80];
@@ -127,7 +128,7 @@ bool review_transaction(const ap_request_t *r, const ap_tx_t *tx, const uint8_t 
     static const char *names[] = {"SEND NATIVE","SEND TOKEN","SET ALLOWANCE","AAVE SUPPLY",
         "AAVE WITHDRAW","UNISWAP SWAP","MINT LP","INCREASE LP","DECREASE LP","COLLECT LP",
         "AAVE BORROW","AAVE REPAY","WRAP ETH->WETH","UNWRAP WETH->ETH",
-        "ACROSS BRIDGE","ACROSS BRIDGE ETH"};
+        "ACROSS BRIDGE","ACROSS BRIDGE ETH","BURN LP"};
     if ((unsigned)r->op >= sizeof(names)/sizeof(names[0])) return false;
     review_t view = {.complete=true};
     bool mainnet = is_mainnet_chain(r->chain_id);
@@ -191,17 +192,33 @@ bool review_transaction(const ap_request_t *r, const ap_tx_t *tx, const uint8_t 
             quantity(&view,r->chain_id,"Max input",r->amount,symbol);
             quantity(&view,r->chain_id,"Max input",r->amount2,symbol2);
         }
-        if (r->op == AP_UNI_MINT) line(&view,"Ticks %" PRId32 " to %" PRId32,r->tick_lower,r->tick_upper);
+        if (r->op == AP_UNI_MINT) {
+            line(&view,"Ticks %" PRId32 " to %" PRId32,r->tick_lower,r->tick_upper);
+            int d0 = token_decimals(r->chain_id, symbol);
+            int d1 = token_decimals(r->chain_id, symbol2);
+            double raw_lo = pow(1.0001, (double)r->tick_lower);
+            double raw_hi = pow(1.0001, (double)r->tick_upper);
+            if (raw_lo > 0.0 && raw_hi > 0.0) {
+                if (strcmp(symbol, "USDG") == 0 || strcmp(symbol, "USDC") == 0) {
+                    double scale = pow(10.0, (double)(d1 - d0));
+                    line(&view,"Range %.2f-%.2f %s/%s", scale / raw_hi, scale / raw_lo, symbol, symbol2);
+                } else if (strcmp(symbol2, "USDG") == 0 || strcmp(symbol2, "USDC") == 0) {
+                    double scale = pow(10.0, (double)(d0 - d1));
+                    line(&view,"Range %.2f-%.2f %s/%s", raw_lo * scale, raw_hi * scale, symbol2, symbol);
+                }
+            }
+        }
         if (r->op == AP_UNI_DECREASE) line(&view,"Remove liquidity %" PRIu64,r->liquidity);
         if (r->op == AP_UNI_MINT || r->op == AP_UNI_INCREASE || r->op == AP_UNI_DECREASE) {
             quantity(&view,r->chain_id,"Minimum",r->min_amount,symbol);
             quantity(&view,r->chain_id,"Minimum",r->min_amount2,symbol2);
         }
-        if (r->op == AP_UNI_INCREASE || r->op == AP_UNI_DECREASE || r->op == AP_UNI_COLLECT)
+        if (r->op == AP_UNI_INCREASE || r->op == AP_UNI_DECREASE || r->op == AP_UNI_COLLECT || r->op == AP_UNI_BURN)
             line(&view,"Verify NFT id %" PRIu64,r->position_id);
         if (r->op == AP_UNI_SWAP || r->op == AP_UNI_MINT || r->op == AP_UNI_COLLECT)
             address_line(&view,"Receive at",owner);
         if (r->op == AP_UNI_COLLECT) line(&view,"Collect all owed");
+        else if (r->op == AP_UNI_BURN) line(&view,"Burn empty LP NFT");
         else line(&view,"Deadline UTC epoch %" PRIu64,r->deadline);
     }
     if (r->op!=AP_NATIVE_TRANSFER) address_line(&view,"Contract",tx->to);
