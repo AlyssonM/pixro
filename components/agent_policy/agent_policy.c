@@ -20,6 +20,7 @@
 #define MAX_WETH UINT64_C(5000000000000000000)
 #define MAX_LINK UINT64_C(10000000000000000000)
 #define MAX_RH_USDG UINT64_C(20000000)
+#define MAX_RH_LP_USDG UINT64_C(10000000)
 #define MAX_RH_WETH UINT64_C(20000000000000000)
 #define MAX_RH_STOCK UINT64_C(250000000000000000)
 
@@ -30,6 +31,7 @@ static const uint8_t aave_bsc[20] = {0x68,0x07,0xdc,0x92,0x38,0x06,0xfe,0x8f,0xd
 static const uint8_t manager[20] = {0x12,0x38,0x53,0x60,0x71,0xe1,0xc6,0x77,0xa6,0x32,0x42,0x9e,0x36,0x55,0xc7,0x99,0xb2,0x2c,0xda,0x52};
 static const uint8_t router[20] = {0x3b,0xfa,0x47,0x69,0xfb,0x09,0xee,0xfc,0x5a,0x80,0xd6,0xe8,0x7c,0x3b,0x9c,0x65,0x0f,0x7a,0xe4,0x8e};
 static const uint8_t rh_router[20] = {0xca,0xf6,0x81,0xa6,0x6d,0x02,0x06,0x01,0x34,0x22,0x97,0x49,0x38,0x63,0xe7,0x8c,0x95,0x9e,0x5c,0xb2};
+static const uint8_t rh_manager[20] = {0x73,0x99,0x1a,0x25,0xc8,0x18,0xbf,0x1f,0x11,0x28,0xde,0xaa,0xb1,0x49,0x2d,0x45,0x63,0x8d,0xe0,0xd3};
 static const uint8_t arb_across[20] = {0xe3,0x5e,0x98,0x42,0xfc,0xea,0xca,0x96,0x57,0x0b,0x73,0x40,0x83,0xf4,0xa5,0x8e,0x8f,0x7c,0x5f,0x2a};
 static const uint8_t arb_across_periphery[20] = {0x97,0xcc,0xdb,0xea,0x46,0x32,0x14,0x06,0x39,0xad,0x5e,0xa9,0xb9,0x44,0xaa,0x03,0x4e,0xb1,0x5f,0xd4};
 static const uint8_t rh_across[20] = {0xd2,0x9c,0x85,0xf1,0x5d,0xf5,0x44,0xba,0x63,0x2c,0x9e,0x25,0x82,0x9f,0xd2,0x9d,0x76,0x7d,0x79,0x78};
@@ -77,6 +79,13 @@ static const uint8_t *uni_router_for(uint64_t chain)
 {
     if (chain == ETH_SEPOLIA) return router;
     if (chain == ROBINHOOD_MAINNET) return rh_router;
+    return NULL;
+}
+
+static const uint8_t *uni_manager_for(uint64_t chain)
+{
+    if (chain == ETH_SEPOLIA) return manager;
+    if (chain == ROBINHOOD_MAINNET) return rh_manager;
     return NULL;
 }
 
@@ -195,9 +204,16 @@ static bool rh_pool_ok(const uint8_t a[20], const uint8_t b[20], uint32_t fee)
 
 static bool pair_ok(const ap_request_t *r)
 {
-    return r->chain_id == ETH_SEPOLIA &&
-        !memcmp(r->token, eth_usdc, 20) && !memcmp(r->token_out, eth_weth, 20) &&
-        tick_spacing(r->fee) != 0;
+    if (r->chain_id == ETH_SEPOLIA) {
+        return !memcmp(r->token, eth_usdc, 20) && !memcmp(r->token_out, eth_weth, 20) &&
+            tick_spacing(r->fee) != 0;
+    }
+    if (r->chain_id == ROBINHOOD_MAINNET) {
+        return memcmp(r->token, r->token_out, 20) < 0 &&
+            tick_spacing(r->fee) != 0 &&
+            rh_pool_ok(r->token, r->token_out, r->fee);
+    }
+    return false;
 }
 
 static bool fresh_window(uint64_t now, uint64_t deadline, uint64_t max_skew)
@@ -253,7 +269,7 @@ bool ap_build(const ap_request_t *r, const uint8_t owner[20], uint64_t now, ap_t
                 spender = pool;
             }
         }
-        if (r->fee == 2 && r->chain_id == ETH_SEPOLIA) spender = manager;
+        if (r->fee == 2) spender = uni_manager_for(r->chain_id);
         if (r->fee == 3) spender = uni_router_for(r->chain_id);
         if (r->fee == 4) {
             const uint8_t *bridge = across_pool_for(r->chain_id);
@@ -334,12 +350,26 @@ bool ap_build(const ap_request_t *r, const uint8_t owner[20], uint64_t now, ap_t
     }
     case AP_UNI_MINT:
     case AP_UNI_INCREASE: {
-        if (!pair_ok(r) || !fresh(now, r->deadline) ||
-            !amount_ok(r->chain_id, r->token, r->amount) ||
-            !amount_ok(r->chain_id, r->token_out, r->amount2) ||
-            !r->min_amount || !r->min_amount2 ||
-            r->min_amount > r->amount || r->min_amount2 > r->amount2) return false;
-        memcpy(t.to, manager, 20);
+        const uint8_t *mgr = uni_manager_for(r->chain_id);
+        bool dl_ok = r->chain_id == ROBINHOOD_MAINNET ? fresh_window(now, r->deadline, 300) : fresh(now, r->deadline);
+        if (!mgr || !pair_ok(r) || !dl_ok) return false;
+        if (r->chain_id == ROBINHOOD_MAINNET) {
+            if (!r->amount && !r->amount2) return false;
+            if (r->amount) {
+                if (!amount_ok(r->chain_id, r->token, r->amount) || !r->min_amount || r->min_amount > r->amount) return false;
+                if (!memcmp(r->token, rh_usdg, 20) && r->amount > MAX_RH_LP_USDG) return false;
+            } else if (r->min_amount) return false;
+            if (r->amount2) {
+                if (!amount_ok(r->chain_id, r->token_out, r->amount2) || !r->min_amount2 || r->min_amount2 > r->amount2) return false;
+                if (!memcmp(r->token_out, rh_usdg, 20) && r->amount2 > MAX_RH_LP_USDG) return false;
+            } else if (r->min_amount2) return false;
+        } else {
+            if (!amount_ok(r->chain_id, r->token, r->amount) ||
+                !amount_ok(r->chain_id, r->token_out, r->amount2) ||
+                !r->min_amount || !r->min_amount2 ||
+                r->min_amount > r->amount || r->min_amount2 > r->amount2) return false;
+        }
+        memcpy(t.to, mgr, 20);
         if (r->op == AP_UNI_MINT) {
             int spacing = tick_spacing(r->fee);
             if (r->tick_lower < -887272 || r->tick_upper > 887272 ||
@@ -371,12 +401,14 @@ bool ap_build(const ap_request_t *r, const uint8_t owner[20], uint64_t now, ap_t
         }
         break;
     }
-    case AP_UNI_DECREASE:
-        if (!pair_ok(r) || !r->position_id || !r->liquidity ||
-            !fresh(now, r->deadline) || (!r->min_amount && !r->min_amount2) ||
+    case AP_UNI_DECREASE: {
+        const uint8_t *mgr = uni_manager_for(r->chain_id);
+        bool dl_ok = r->chain_id == ROBINHOOD_MAINNET ? fresh_window(now, r->deadline, 300) : fresh(now, r->deadline);
+        if (!mgr || !pair_ok(r) || !r->position_id || !r->liquidity ||
+            !dl_ok || (!r->min_amount && !r->min_amount2) ||
             r->min_amount > token_cap(r->chain_id, r->token) ||
             r->min_amount2 > token_cap(r->chain_id, r->token_out)) return false;
-        memcpy(t.to, manager, 20);
+        memcpy(t.to, mgr, 20);
         selector(t.data, 0x0c49ccbe);
         word_u64(t.data + 4, r->position_id);
         word_u64(t.data + 36, r->liquidity);
@@ -385,9 +417,12 @@ bool ap_build(const ap_request_t *r, const uint8_t owner[20], uint64_t now, ap_t
         word_u64(t.data + 132, r->deadline);
         t.data_len = 164;
         break;
-    case AP_UNI_COLLECT:
-        if (!pair_ok(r) || !r->position_id || !fresh(now, r->deadline)) return false;
-        memcpy(t.to, manager, 20);
+    }
+    case AP_UNI_COLLECT: {
+        const uint8_t *mgr = uni_manager_for(r->chain_id);
+        bool dl_ok = r->chain_id == ROBINHOOD_MAINNET ? fresh_window(now, r->deadline, 300) : fresh(now, r->deadline);
+        if (!mgr || !pair_ok(r) || !r->position_id || !dl_ok) return false;
+        memcpy(t.to, mgr, 20);
         selector(t.data, 0xfc6f7865);
         word_u64(t.data + 4, r->position_id);
         word_address(t.data + 36, owner);
@@ -395,6 +430,17 @@ bool ap_build(const ap_request_t *r, const uint8_t owner[20], uint64_t now, ap_t
         memset(t.data + 116, 0xff, 16);
         t.data_len = 132;
         break;
+    }
+    case AP_UNI_BURN: {
+        const uint8_t *mgr = uni_manager_for(r->chain_id);
+        bool dl_ok = r->chain_id == ROBINHOOD_MAINNET ? fresh_window(now, r->deadline, 300) : fresh(now, r->deadline);
+        if (!mgr || !pair_ok(r) || !r->position_id || !dl_ok) return false;
+        memcpy(t.to, mgr, 20);
+        selector(t.data, 0x42966c68); /* burn(uint256) */
+        word_u64(t.data + 4, r->position_id);
+        t.data_len = 36;
+        break;
+    }
     case AP_WETH_WRAP:
         if (r->chain_id != ETH_SEPOLIA || !r->amount || r->amount > MAX_WETH) return false;
         memcpy(t.to, eth_weth, 20);

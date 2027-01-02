@@ -42,7 +42,8 @@ export const ROBINHOOD_ORACLES = Object.freeze({
 
 export const DEFAULT_ROBINHOOD_LIMITS = Object.freeze({
   maxSwapUsd: 5,
-  maxTotalChainUsd: 20,
+  maxLpDepositUsd: 10,
+  maxTotalChainUsd: 30,
   maxBridgeUsd: 20,
   maxSlippageBps: 50,         // 0.5%
   maxOracleDeviationBps: 100, // 1.0%

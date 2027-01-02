@@ -297,7 +297,7 @@ export function createLocalBridge(options = {}) {
     try { blockTime = await getBlockTime(chainId); }
     catch (e) { log('[bridge] latest block timestamp unavailable (' + e.message + '); deadlines will not be pre-checked here'); }
     let position;
-    const posId = chainId === '11155111' ? positionLookupId(tx) : null;
+    const posId = (chainId === '11155111' || chainId === '4663') ? positionLookupId(tx) : null;
     if (posId !== null) {
       try { position = await lookupPosition(chainId, posId); }
       catch (e) { return reject(rpcError(RPC_ERRORS.INTERNAL, 'Could not read Uniswap position #' + posId + ': ' + e.message)); }

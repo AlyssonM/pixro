@@ -93,5 +93,19 @@ int main(void) {
     assert(!ap_build(&r,owner,1800000000,&t));
     r.fee=3000; memcpy(r.token,rh_uso,20); memcpy(r.token_out,rh_usdg,20);
     assert(ap_build(&r,owner,1800000000,&t));
+    /* Robinhood Uniswap v3 LP ops (one-sided USDG on USO/USDG fee 3000) */
+    r=request(); r.chain_id=4663; r.op=AP_APPROVE; r.fee=2; r.amount=8500000;
+    memcpy(r.token,rh_usdg,20); assert(ap_build(&r,owner,1800000000,&t));
+    r=request(); r.chain_id=4663; r.op=AP_UNI_MINT; r.fee=3000; r.position_id=0;
+    memcpy(r.token,rh_usdg,20); memcpy(r.token_out,rh_uso,20);
+    r.tick_lower=226200; r.tick_upper=227280;
+    r.amount=8500000; r.min_amount=8457500; r.amount2=0; r.min_amount2=0;
+    assert(ap_build(&r,owner,1800000000,&t));
+    r.amount=10000001; r.min_amount=9950000; assert(!ap_build(&r,owner,1800000000,&t));
+    r.amount=8500000; r.min_amount=8457500; r.fee=500; assert(!ap_build(&r,owner,1800000000,&t));
+    r.fee=3000; r.op=AP_UNI_INCREASE; r.position_id=42; assert(ap_build(&r,owner,1800000000,&t));
+    r.op=AP_UNI_DECREASE; r.liquidity=1000; assert(ap_build(&r,owner,1800000000,&t));
+    r.op=AP_UNI_COLLECT; assert(ap_build(&r,owner,1800000000,&t));
+    r.op=AP_UNI_BURN; assert(ap_build(&r,owner,1800000000,&t));
     return 0;
 }

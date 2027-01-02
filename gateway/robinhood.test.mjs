@@ -117,6 +117,7 @@ test('Chain 4663 allowlisted in NETWORKS, SUPPORTED_CHAINS, CHAIN_HEX, MAINNET_C
   assert.equal(RH.tokens.TSLA, getAddress('0x322F0929c4625eD5bAd873c95208D54E1c003b2d'));
   assert.equal(RH.tokens.AAPL, getAddress('0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9'));
   assert.equal(RH.tokens.USO,  getAddress('0xa30FA36Db767ad9eD3f7a60fC79526fB4d56D344'));
+  assert.equal(RH.manager, getAddress('0x73991a25c818bf1f1128deaab1492d45638de0d3'));
   assert.equal(RH.tokens.USDG, getAddress('0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168'));
   assert.equal(RH.tokens.WETH, getAddress('0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73'));
 });
@@ -369,4 +370,60 @@ test('USO allowlist, 24/7 off-hours swaps without oracle deviation block, while 
     provider: pausedProv, wallet: WALLET, tokenIn: 'USDG', tokenOut: 'USO', fee: 3000,
     amountIn: 4990000n, amountOutMinimum: 32700000000000000n, deadline: NOW + 180, blockTime: NOW, nowDate: MARKET_CLOSED_DATE
   }), /paused/i);
+});
+
+test('Robinhood Uniswap v3 NPM LP ops (mint, increase, decrease, collect, burn, multicall, approve)', () => {
+  const npmIface = new Interface([
+    'function mint((address token0,address token1,uint24 fee,int24 tickLower,int24 tickUpper,uint256 amount0Desired,uint256 amount1Desired,uint256 amount0Min,uint256 amount1Min,address recipient,uint256 deadline)) payable returns (uint256,uint128,uint256,uint256)',
+    'function increaseLiquidity((uint256 tokenId,uint256 amount0Desired,uint256 amount1Desired,uint256 amount0Min,uint256 amount1Min,uint256 deadline)) payable returns (uint128,uint256,uint256)',
+    'function decreaseLiquidity((uint256 tokenId,uint128 liquidity,uint256 amount0Min,uint256 amount1Min,uint256 deadline)) payable returns (uint256,uint256)',
+    'function collect((uint256 tokenId,address recipient,uint128 amount0Max,uint128 amount1Max)) payable returns (uint256,uint256)',
+    'function burn(uint256) payable',
+    'function multicall(bytes[]) payable returns (bytes[])'
+  ]);
+  const posMeta = {position_id: '77', owner: WALLET, token0: RH.tokens.USDG, token1: RH.tokens.USO, fee: 3000};
+  const max128 = (1n << 128n) - 1n;
+
+  // Approve exact USDG to NPM -> fee 2
+  const appData = ABI.erc20.encodeFunctionData('approve', [RH.manager, 8500000n]);
+  const appDec = decodeTransaction({to: RH.tokens.USDG, data: appData, value: '0x0'}, '4663', {wallet: WALLET, blockTime: NOW});
+  assert.equal(appDec.plan.op, 'approve');
+  assert.equal(appDec.plan.fee, 2);
+  assert.equal(appDec.plan.amount, '8500000');
+
+  // Mint one-sided USDG on USO/USDG fee 3000 (direct + multicall wrapper)
+  const mintData = npmIface.encodeFunctionData('mint', [[RH.tokens.USDG, RH.tokens.USO, 3000, 226200, 227280, 8500000n, 0n, 8457500n, 0n, WALLET, NOW + 180]]);
+  const mintDec = decodeTransaction({to: RH.manager, data: mintData, value: '0x0'}, '4663', {wallet: WALLET, blockTime: NOW});
+  assert.equal(mintDec.plan.op, 'uni_mint');
+  assert.equal(mintDec.plan.token, 'USDG');
+  assert.equal(mintDec.plan.token_out, 'USO');
+  assert.equal(mintDec.plan.amount2, '0');
+  const builtMint = buildRequest(mintDec.plan, WALLET, {nonce: '0', gas_limit: '500000', max_fee_per_gas: '2', max_priority_fee_per_gas: '1', block_time: String(NOW)});
+  assert.equal(builtMint.tx.to, RH.manager);
+
+  const mcMint = npmIface.encodeFunctionData('multicall', [[mintData]]);
+  assert.equal(decodeTransaction({to: RH.manager, data: mcMint, value: '0x0'}, '4663', {wallet: WALLET, blockTime: NOW}).plan.op, 'uni_mint');
+
+  // Reject wrong recipient & unallowlisted fee
+  const badRecip = npmIface.encodeFunctionData('mint', [[RH.tokens.USDG, RH.tokens.USO, 3000, 226200, 227280, 8500000n, 0n, 8457500n, 0n, OTHER, NOW + 180]]);
+  assert.throws(() => decodeTransaction({to: RH.manager, data: badRecip, value: '0x0'}, '4663', {wallet: WALLET, blockTime: NOW}), UnsupportedTransactionError);
+  const badFee = npmIface.encodeFunctionData('mint', [[RH.tokens.USDG, RH.tokens.USO, 500, 226200, 227280, 8500000n, 0n, 8457500n, 0n, WALLET, NOW + 180]]);
+  assert.throws(() => decodeTransaction({to: RH.manager, data: badFee, value: '0x0'}, '4663', {wallet: WALLET, blockTime: NOW}), UnsupportedTransactionError);
+
+  // Increase / Decrease / Collect / Burn
+  const incData = npmIface.encodeFunctionData('increaseLiquidity', [[77n, 2000000n, 0n, 1990000n, 0n, NOW + 180]]);
+  assert.equal(decodeTransaction({to: RH.manager, data: incData, value: '0x0'}, '4663', {wallet: WALLET, blockTime: NOW, position: posMeta}).plan.op, 'uni_increase');
+  const decData = npmIface.encodeFunctionData('decreaseLiquidity', [[77n, 50000n, 1000000n, 0n, NOW + 180]]);
+  assert.equal(decodeTransaction({to: RH.manager, data: decData, value: '0x0'}, '4663', {wallet: WALLET, blockTime: NOW, position: posMeta}).plan.op, 'uni_decrease');
+  const colData = npmIface.encodeFunctionData('collect', [[77n, WALLET, max128, max128]]);
+  assert.equal(decodeTransaction({to: RH.manager, data: colData, value: '0x0'}, '4663', {wallet: WALLET, blockTime: NOW, position: posMeta}).plan.op, 'uni_collect');
+  const burnData = npmIface.encodeFunctionData('burn', [77n]);
+  const burnDec = decodeTransaction({to: RH.manager, data: burnData, value: '0x0'}, '4663', {wallet: WALLET, blockTime: NOW, position: posMeta});
+  assert.equal(burnDec.plan.op, 'uni_burn');
+  assert.equal(burnDec.plan.position_id, '77');
+  const builtBurn = buildRequest(burnDec.plan, WALLET, {nonce: '0', gas_limit: '200000', max_fee_per_gas: '2', max_priority_fee_per_gas: '1', block_time: String(NOW)});
+  assert.equal(builtBurn.tx.to, RH.manager);
+
+  // Reject burn/collect for foreign owner
+  assert.throws(() => decodeTransaction({to: RH.manager, data: burnData, value: '0x0'}, '4663', {wallet: WALLET, blockTime: NOW, position: {...posMeta, owner: OTHER}}), UnsupportedTransactionError);
 });

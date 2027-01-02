@@ -35,6 +35,7 @@ const MANAGER = new Interface([
   'function increaseLiquidity((uint256 tokenId,uint256 amount0Desired,uint256 amount1Desired,uint256 amount0Min,uint256 amount1Min,uint256 deadline)) payable returns (uint128,uint256,uint256)',
   'function decreaseLiquidity((uint256 tokenId,uint128 liquidity,uint256 amount0Min,uint256 amount1Min,uint256 deadline)) payable returns (uint256,uint256)',
   'function collect((uint256 tokenId,address recipient,uint128 amount0Max,uint128 amount1Max)) payable returns (uint256,uint256)',
+  'function burn(uint256) payable',
   'function multicall(bytes[] data) payable returns (bytes[])'
 ]);
 const AAVE_POOL = new Interface([
@@ -62,6 +63,7 @@ const SELECTORS = {
   increaseLiquidity: sel(MANAGER, 'increaseLiquidity'),
   decreaseLiquidity: sel(MANAGER, 'decreaseLiquidity'),
   collect: sel(MANAGER, 'collect'),
+  burn: sel(MANAGER, 'burn'),
   managerMulticall: sel(MANAGER, 'multicall(bytes[])'),
   acrossDeposit: sel(ABI.across, 'deposit'),
   acrossDepositNative: sel(ABI.acrossPeriphery, 'depositNative')
@@ -164,6 +166,9 @@ export function positionLookupId(tx) {
       if (calls.length !== 1) return null;
       body = calls[0].toLowerCase(); selector = body.slice(0, 10);
     } catch { return null; }
+  }
+  if (selector === SELECTORS.burn) {
+    try { return MANAGER.decodeFunctionData('burn', body)[0].toString(); } catch { return null; }
   }
   const names = {[SELECTORS.increaseLiquidity]: 'increaseLiquidity', [SELECTORS.decreaseLiquidity]: 'decreaseLiquidity', [SELECTORS.collect]: 'collect'};
   const name = names[selector];
@@ -401,13 +406,20 @@ function poolFee(f) {
   if (![100, 500, 3000, 10000].includes(fee)) fail('Unsupported pool fee ' + fee, 'UNSUPPORTED_ARGUMENT');
   return fee;
 }
-function positionTokens(n, position, tokenId, wallet) {
+function positionTokens(n, chain, position, tokenId, wallet) {
   if (!position) fail('Position #' + tokenId + ' metadata (token0, token1, fee) is required to rebuild the plan', 'POSITION_LOOKUP_REQUIRED');
   if (position.position_id !== undefined && String(position.position_id) !== String(tokenId)) fail('Position metadata id mismatch', 'POSITION_MISMATCH');
   if (position.owner !== undefined && position.owner !== null) requireWallet(position.owner, wallet, 'Position owner');
+  const fee = poolFee(position.fee);
+  if (chain === '4663') {
+    const sym0 = symbolOf(n, position.token0), sym1 = symbolOf(n, position.token1);
+    if (!sym0 || !sym1 || BigInt(position.token0) >= BigInt(position.token1) || !findAllowlistedPool(sym0, sym1, fee))
+      fail('Position #' + tokenId + ' pool is not allowlisted on Robinhood Chain', 'POOL_NOT_ALLOWLISTED');
+    return {token: sym0, token_out: sym1, fee};
+  }
   const [s0, s1] = sortedPair(n);
   if (lower(position.token0) !== lower(s0) || lower(position.token1) !== lower(s1)) fail('Position #' + tokenId + ' token pair is outside policy', 'POSITION_MISMATCH');
-  return {token: symbolOf(n, s0), token_out: symbolOf(n, s1), fee: poolFee(position.fee)};
+  return {token: symbolOf(n, s0), token_out: symbolOf(n, s1), fee};
 }
 function decodeManager(selector, data, n, chain, wallet, blockTime, clampDeadlines, notes, position, decoded) {
   let body = data, wrapper = 'direct';
@@ -420,21 +432,33 @@ function decodeManager(selector, data, n, chain, wallet, blockTime, clampDeadlin
   if (s === SELECTORS.mint) {
     const [p] = decodeWith(MANAGER, 'mint', body, 'mint');
     requireWallet(p.recipient, wallet, 'Mint recipient');
-    const [s0, s1] = sortedPair(n);
-    if (lower(p.token0) !== lower(s0) || lower(p.token1) !== lower(s1)) fail('Mint token pair must be the allowlisted USDC/WETH pair sorted by address', 'TOKEN_NOT_ALLOWLISTED');
+    const fee = poolFee(p.fee);
+    let sym0, sym1;
+    if (chain === '4663') {
+      sym0 = symbolOf(n, p.token0); sym1 = symbolOf(n, p.token1);
+      if (!sym0 || !sym1 || BigInt(p.token0) >= BigInt(p.token1) || !findAllowlistedPool(sym0, sym1, fee))
+        fail('Mint pool ' + (sym0 ?? p.token0) + '/' + (sym1 ?? p.token1) + ' fee ' + fee + ' is not allowlisted on Robinhood Chain', 'POOL_NOT_ALLOWLISTED');
+    } else {
+      const [s0, s1] = sortedPair(n);
+      if (lower(p.token0) !== lower(s0) || lower(p.token1) !== lower(s1)) fail('Mint token pair must be the allowlisted USDC/WETH pair sorted by address', 'TOKEN_NOT_ALLOWLISTED');
+      sym0 = symbolOf(n, s0); sym1 = symbolOf(n, s1);
+    }
     const lo = Number(p.tickLower), hi = Number(p.tickUpper);
     if (lo >= hi) fail('Invalid tick range', 'UNSUPPORTED_ARGUMENT');
+    const dl = checkDeadline(p.deadline, blockTime, clampDeadlines, notes);
+    if (chain === '4663' && blockTime !== undefined && blockTime !== null && dl > BigInt(blockTime) + 300n)
+      fail('Robinhood Chain LP deadline must be <= 5 minutes (300s)', 'DEADLINE_TOO_FAR');
     decoded.kind = 'uni_mint';
-    return {op: 'uni_mint', chain_id: chain, token: symbolOf(n, s0), token_out: symbolOf(n, s1), fee: poolFee(p.fee), tick_lower: lo, tick_upper: hi,
+    return {op: 'uni_mint', chain_id: chain, token: sym0, token_out: sym1, fee, tick_lower: lo, tick_upper: hi,
       amount: planUint(p.amount0Desired, 'amount'), amount2: planUint(p.amount1Desired, 'amount2'),
       min_amount: planUint(p.amount0Min, 'min_amount'), min_amount2: planUint(p.amount1Min, 'min_amount2'),
-      deadline: checkDeadline(p.deadline, blockTime, clampDeadlines, notes).toString()};
+      deadline: dl.toString()};
   }
   if (s === SELECTORS.increaseLiquidity) {
     const [p] = decodeWith(MANAGER, 'increaseLiquidity', body, 'increaseLiquidity');
     const id = planUint(p.tokenId, 'position_id');
     decoded.kind = 'uni_increase';
-    return {op: 'uni_increase', chain_id: chain, ...positionTokens(n, position, id, wallet), position_id: id,
+    return {op: 'uni_increase', chain_id: chain, ...positionTokens(n, chain, position, id, wallet), position_id: id,
       amount: planUint(p.amount0Desired, 'amount'), amount2: planUint(p.amount1Desired, 'amount2'),
       min_amount: planUint(p.amount0Min, 'min_amount'), min_amount2: planUint(p.amount1Min, 'min_amount2'),
       deadline: checkDeadline(p.deadline, blockTime, clampDeadlines, notes).toString()};
@@ -443,7 +467,7 @@ function decodeManager(selector, data, n, chain, wallet, blockTime, clampDeadlin
     const [p] = decodeWith(MANAGER, 'decreaseLiquidity', body, 'decreaseLiquidity');
     const id = planUint(p.tokenId, 'position_id');
     decoded.kind = 'uni_decrease';
-    return {op: 'uni_decrease', chain_id: chain, ...positionTokens(n, position, id, wallet), position_id: id,
+    return {op: 'uni_decrease', chain_id: chain, ...positionTokens(n, chain, position, id, wallet), position_id: id,
       liquidity: planUint(p.liquidity, 'liquidity'),
       min_amount: planUint(p.amount0Min, 'min_amount'), min_amount2: planUint(p.amount1Min, 'min_amount2'),
       deadline: checkDeadline(p.deadline, blockTime, clampDeadlines, notes).toString()};
@@ -454,8 +478,17 @@ function decodeManager(selector, data, n, chain, wallet, blockTime, clampDeadlin
     if (p.amount0Max !== UINT128_MAX || p.amount1Max !== UINT128_MAX) fail('Collect must request the maximum amount0Max/amount1Max (uint128 max)', 'UNSUPPORTED_ARGUMENT');
     const id = planUint(p.tokenId, 'position_id');
     decoded.kind = 'uni_collect';
-    return {op: 'uni_collect', chain_id: chain, ...positionTokens(n, position, id, wallet), position_id: id,
-      deadline: synthesizeDeadline(blockTime, notes, 'collect carries no deadline').toString()};
+    const dl = chain === '4663' && blockTime !== undefined && blockTime !== null ? (BigInt(blockTime) + 240n) : synthesizeDeadline(blockTime, notes, 'collect carries no deadline');
+    return {op: 'uni_collect', chain_id: chain, ...positionTokens(n, chain, position, id, wallet), position_id: id,
+      deadline: dl.toString()};
+  }
+  if (s === SELECTORS.burn) {
+    const [tokenId] = decodeWith(MANAGER, 'burn', body, 'burn');
+    const id = planUint(tokenId, 'position_id');
+    const dl = chain === '4663' && blockTime !== undefined && blockTime !== null ? (BigInt(blockTime) + 240n) : synthesizeDeadline(blockTime, notes, 'burn carries no deadline');
+    decoded.kind = 'uni_burn';
+    return {op: 'uni_burn', chain_id: chain, ...positionTokens(n, chain, position, id, wallet), position_id: id,
+      deadline: dl.toString()};
   }
   fail('Unsupported NonfungiblePositionManager selector ' + s, 'UNSUPPORTED_SELECTOR');
 }
